@@ -78,6 +78,38 @@ def featurize_genres(titles: pd.DataFrame, all_genres: set[str] | None) -> pd.Da
     return titles.drop("genres", axis=1)
 
 
+def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
+    """
+    Employs (possibly feature-specialized) methods to impute missing data. Titles
+    data should already be split into training and other here, so we can prevent
+    data leakage.
+
+    Imputation is done inplace.
+
+    Parameters
+    ----------
+    titles_train : pd.DataFrame
+        The training dataset.
+    *titles_other : pd.DataFrame
+        Other datasets, e.g. validation and testing. Assumed here to have the
+        same columns as titles_train.
+    """
+    # For now imputing with the mean seems easiest. We'll do this with all
+    # columns for now, and revisit if needed.
+    all_titles = (titles_train,) + titles_other
+    for column in titles_train:
+        # For now, we only need to impute on floats
+        if not pd.api.types.is_float_dtype(titles_train[column]):
+            continue
+
+        # IMPORTANT: all datasets are imputed with the training mean
+        mean = titles_train[column]
+        for titles in all_titles:
+            titles[column] = titles[column].fillna(mean)
+
+    return all_titles
+
+
 def main() -> None:
     titles = pd.read_csv(
         RAW_DIR / "title.basics.tsv.gz", delimiter="\t", index_col="tconst", na_values=[r"\N"]
@@ -105,6 +137,10 @@ def main() -> None:
     )
     movies_train, movies_val = train_test_split(
         movies_train, test_size=VAL_SPLIT / (1 - TEST_SPLIT), random_state=RANDOM_STATE
+    )
+
+    movies_train, movies_val, movies_test = impute_missing_data(
+        movies_train, movies_val, movies_test
     )
 
     genre_columns = [f"Genre_{genre}" for genre in all_genres]
