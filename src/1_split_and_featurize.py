@@ -97,17 +97,18 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
     # For now imputing with the mean seems easiest. We'll do this with all
     # columns for now, and revisit if needed.
     all_titles = (titles_train,) + titles_other
-    for column in titles_train:
-        # For now, we only need to impute on floats
-        if not pd.api.types.is_float_dtype(titles_train[column]):
-            continue
 
+    # These are the only features with missing data now
+    columns_data_missing = [
+        "runtimeMinutes",
+        "startYear",
+    ]
+
+    for column in columns_data_missing:
         # IMPORTANT: all datasets are imputed with the training mean
-        mean = titles_train[column]
+        mean = titles_train[column].mean()
         for titles in all_titles:
-            titles[column] = titles[column].fillna(mean)
-
-    return all_titles
+            titles.loc[:, column] = titles[column].fillna(mean)
 
 
 def main() -> None:
@@ -148,9 +149,7 @@ def main() -> None:
         movies_train, test_size=VAL_SPLIT / (1 - TEST_SPLIT), random_state=RANDOM_STATE
     )
 
-    movies_train, movies_val, movies_test = impute_missing_data(
-        movies_train, movies_val, movies_test
-    )
+    impute_missing_data(movies_train, movies_val, movies_test)
 
     genre_columns = [f"Genre_{genre}" for genre in all_genres]
     other_feature_columns = ["isAdult", "startYear", "runtimeMinutes", "numVotes", "averageRating"]
