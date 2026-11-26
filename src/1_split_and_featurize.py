@@ -112,18 +112,27 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
 
 def main() -> None:
     titles = pd.read_csv(
-        RAW_DIR / "title.basics.tsv.gz", delimiter="\t", index_col="tconst", na_values=[r"\N"]
+        RAW_DIR / "title.basics.tsv.gz",
+        delimiter="\t",
+        index_col="tconst",
+        na_values=[r"\N"],
+    )
+
+    ratings = pd.read_csv(
+        RAW_DIR / "title.ratings.tsv.gz",
+        delimiter="\t",
+        index_col="tconst",
+        na_values=[r"\N"],
     )
 
     all_genres = get_genres(titles)
-
-    ratings = pd.read_csv(
-        RAW_DIR / "title.ratings.tsv.gz", delimiter="\t", index_col="tconst", na_values=[r"\N"]
-    )
-
     data = titles.join(ratings)
 
     movies = data[data["titleType"] == "movie"]
+
+    # These are not automatically floats bc a couple reality tv episodes have their genre as
+    # runtimeMinutes
+    movies["runtimeMinutes"] = movies["runtimeMinutes"].astype(float)
 
     # We want to keep only movies with ratings for our analysis
     movies = movies[~pd.isna(movies["averageRating"])]
