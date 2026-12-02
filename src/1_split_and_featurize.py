@@ -162,7 +162,50 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
 
     return average_ratings
 
-def getIndividualPersonAvgRating(movies: pd.DataFrame, people: pd.DataFrame
+def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
+    """
+    For each movie in `movies`, uses the people's averge ratings to 
+    calculate the average rating of the movie.
+
+    Parameters
+    ----------
+    movies : pd.DataFrame
+        The movies across which to compute average ratings for each movie.
+        MUST BE INDEXED BY `tconst`!
+    people : pd.DataFrame
+        The people to compute average ratings for.
+        This should have two columns: "nconst", "tconst". Specifying specific
+        people (e.g. only actors) should be done outside this function. 
+    
+    Returns
+    -------
+    pd.Series
+        A Series of movies in the given `movies`, indexed by their `tconst`s, giving
+        the average rating of that movie across the people associated with it in
+        `people`.
+
+    """
+    person_ratings = personAvgRating(movies, people)
+
+    # In case caller didn't drop duplicates, since we don't care here if one
+    # person was in the same movie twice.
+    people = people[["nconst", "tconst"]].drop_duplicates() 
+    
+    # creates additional column in people dataframe that maps the nconst 
+    # to the average rating of that person
+    people["personRating"] = people["nconst"].map(person_ratings)
+
+    # calculate the average rating of the movie by grouping by 
+    # tconst and taking the mean of the personRating column
+    movies_ratings = people.groupby("tconst")["personRating"].mean()
+
+    # reindex to make sure all movies are included,
+    #  even if they have no people associated with them
+    movies_ratings = movies_ratings.reindex(movies.index) 
+
+    return movies_ratings
+    
+    
 
 
 
@@ -216,83 +259,11 @@ def main() -> None:
     movies_test[all_feature_columns].to_csv(FEATURIZED_DIR / "test.csv")
 
 
-    
-
-    """
-    Calculates the average rating of movies in the dataset.
-
-    Returns
-    -------
-    float
-        The average rating of all movies.
-    """
-    principals = pd.read_csv(
-        RAW_DIR / "title.principals.tsv.gz", delimiter="\t", na_values=[r"\N"], usecols=["tconst", "nconst", "category"]
-    )
-
-    #keep only people associated with movies in the dataset
-    principals = principals[principals["tconst"].isin(movies.index)]
-
-    # Keep only the four roles we want to use
-    principals = principals[principals["category"].isin(["actor", "actress", "writer", "director", "producer"])]
-
-        
-    print(principals.head())
-    print(principals["category"].value_counts())
-
-    role = {}
-
-    # This creates a list of people associated with each movie, separated by role
-    for tconst, group in principals.groupby("tconst"):
-        role[tconst] = {
-            "actors": group[group["category"].isin(["actor", "actress"])]["nconst"].dropna().unique().tolist(),
-            "writers": group[group["category"] == "writer"]["nconst"].dropna().unique().tolist(),
-            "directors": group[group["category"] == "director"]["nconst"].dropna().unique().tolist(),
-            "producers": group[group["category"] == "producer"]["nconst"].dropna().unique().tolist(),
-        }
-
-    #  inspect the people associated with one movie
-    example_movie = list(role.keys())[0]
-    print(role[example_movie])
-    print(role[example_movie]["actors"])
-
-    people_ratings = {
-        "actors": {},
-        "writers": {},
-        "directors": {},
-        "producers": {},
-    }
-
-    # reminder that tconst is the unique identifier for a movie, and nconst is the unique identifier for a person
-    # for this go through each movie in the training set, get the average rating and number of votes, 
-    # and then for each person associated with that movie, update their total weighted rating and total number of votes
-    for tconst in movies_train.index:
-        # Get the average rating of the movie
-        avg_rating = movies_train.loc[tconst, "averageRating"]
-        votes = movies_train.loc[tconst, "numVotes"]
-        people = role.get(tconst, {})
-
-        for r in people_ratings:
-            for person in people.get(r, []): # this loops through the actors, writers, directors, and producers of the movie
-                if person not in people_ratings[r]:
-                    people_ratings[r][person] = {"totalSumWeighted": 0, "totalVotes": 0}
-                people_ratings[r][person]["totalSumWeighted"] += avg_rating * votes
-                people_ratings[r][person]["totalVotes"] += votes
-
-
-    print(people_ratings["actors"].head())
 
 
 
 
 
+
+if __name__ == "__main__":
     main()
-
-
-
-
-
-
-
-# if __name__ == "__main__":
-#     main()
