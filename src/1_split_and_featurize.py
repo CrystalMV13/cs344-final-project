@@ -1,7 +1,9 @@
+from ast import main
 from pathlib import Path
 from sklearn.model_selection import train_test_split
-
 import pandas as pd
+import numpy as np
+
 
 DATA_DIR = Path("data")
 
@@ -111,10 +113,63 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
             titles.loc[:, column] = titles[column].fillna(mean)
 
 
+
+def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
+    """
+    For each person in `people`, calculates the average rating each person obtains
+    across the movies they've been in in `movies` in the dataset.
+
+    Parameters
+    ----------
+    movies : pd.DataFrame
+        The movies across which to compute average ratings for each person.
+        MUST BE INDEXED BY `tconst`!
+    people : pd.DataFrame
+        The people to compute average ratings for.
+        This should have two columns: "nconst", "tconst". Specifying specific
+        people (e.g. only actors) should be done outside this function.
+
+    Returns
+    -------
+    pd.Series
+        A Series of people in the given `movies`, indexed by their `nconst`s, giving
+        the average rating of that person across the movies they've been in in
+        `movies`.
+    """
+    # In case caller didn't drop duplicates, since we don't care here if one
+    # person was in the same movie twice.
+    people = people[["nconst", "tconst"]].drop_duplicates() 
+
+    # Keep the total nconsts for later
+    all_nconsts = set(people["nconst"])
+
+    # Calculate average ratings keep only people associated with movies in the given dataset
+    people = people[people["tconst"].isin(movies.index)]
+
+    # Figure out who are in the given movies, so we can find the missing people
+    nconsts_in_movies = set(people["nconst"])
+    missing_nconsts = all_nconsts - nconsts_in_movies
+
+    # Grab the rating for each movie, for each person. The same movie
+    # will have multiple rows for multiple movies.
+    # Any people who are not in the given `movies` dataset get NaN
+    people["movieRating"] = movies.loc[people["tconst"], "averageRating"].values #row, col indexing
+    #values pumpy array <--.loc gives series
+    average_ratings = people.groupby("nconst")["movieRating"].mean()
+
+    # Add in NaNs for people missing in `movies`
+    average_ratings = pd.concat([average_ratings, pd.Series(np.nan, index=list(missing_nconsts))])
+
+    return average_ratings
+
+def getIndividualPersonAvgRating(movies: pd.DataFrame, people: pd.DataFrame
+
+
+
 def main() -> None:
     titles = pd.read_csv(
         RAW_DIR / "title.basics.tsv.gz",
-        delimiter="\t",
+        delimiter="\t",        
         index_col="tconst",
         na_values=[r"\N"],
     )
@@ -161,5 +216,83 @@ def main() -> None:
     movies_test[all_feature_columns].to_csv(FEATURIZED_DIR / "test.csv")
 
 
-if __name__ == "__main__":
+    
+
+    """
+    Calculates the average rating of movies in the dataset.
+
+    Returns
+    -------
+    float
+        The average rating of all movies.
+    """
+    principals = pd.read_csv(
+        RAW_DIR / "title.principals.tsv.gz", delimiter="\t", na_values=[r"\N"], usecols=["tconst", "nconst", "category"]
+    )
+
+    #keep only people associated with movies in the dataset
+    principals = principals[principals["tconst"].isin(movies.index)]
+
+    # Keep only the four roles we want to use
+    principals = principals[principals["category"].isin(["actor", "actress", "writer", "director", "producer"])]
+
+        
+    print(principals.head())
+    print(principals["category"].value_counts())
+
+    role = {}
+
+    # This creates a list of people associated with each movie, separated by role
+    for tconst, group in principals.groupby("tconst"):
+        role[tconst] = {
+            "actors": group[group["category"].isin(["actor", "actress"])]["nconst"].dropna().unique().tolist(),
+            "writers": group[group["category"] == "writer"]["nconst"].dropna().unique().tolist(),
+            "directors": group[group["category"] == "director"]["nconst"].dropna().unique().tolist(),
+            "producers": group[group["category"] == "producer"]["nconst"].dropna().unique().tolist(),
+        }
+
+    #  inspect the people associated with one movie
+    example_movie = list(role.keys())[0]
+    print(role[example_movie])
+    print(role[example_movie]["actors"])
+
+    people_ratings = {
+        "actors": {},
+        "writers": {},
+        "directors": {},
+        "producers": {},
+    }
+
+    # reminder that tconst is the unique identifier for a movie, and nconst is the unique identifier for a person
+    # for this go through each movie in the training set, get the average rating and number of votes, 
+    # and then for each person associated with that movie, update their total weighted rating and total number of votes
+    for tconst in movies_train.index:
+        # Get the average rating of the movie
+        avg_rating = movies_train.loc[tconst, "averageRating"]
+        votes = movies_train.loc[tconst, "numVotes"]
+        people = role.get(tconst, {})
+
+        for r in people_ratings:
+            for person in people.get(r, []): # this loops through the actors, writers, directors, and producers of the movie
+                if person not in people_ratings[r]:
+                    people_ratings[r][person] = {"totalSumWeighted": 0, "totalVotes": 0}
+                people_ratings[r][person]["totalSumWeighted"] += avg_rating * votes
+                people_ratings[r][person]["totalVotes"] += votes
+
+
+    print(people_ratings["actors"].head())
+
+
+
+
+
     main()
+
+
+
+
+
+
+
+# if __name__ == "__main__":
+#     main()
