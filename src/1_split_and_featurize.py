@@ -1,4 +1,3 @@
-from ast import main
 from pathlib import Path
 from sklearn.model_selection import train_test_split
 import pandas as pd
