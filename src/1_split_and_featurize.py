@@ -207,6 +207,39 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     return movies_ratings
 
 
+def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
+    """
+    Scales any columns of data that should be scaled. Specifically, that should be:
+    - runtimeMinutes
+    - startYear
+    - numVotes
+    - *AvgRating
+    - actorPageRankPopularity
+
+    Scaling is done inplace.
+
+    Parameters
+    ----------
+    titles_train : pd.DataFrame
+        The training dataset.
+    *titles_other : pd.DataFrame
+        Other datasets, e.g. validation and testing. Assumed here to have the
+        same columns as titles_train.
+    """
+    all_titles = (titles_train,) + titles_other
+
+    # We just need to scale the continuous features
+    # TODO: add engineered features here when added
+    scaling_features = ["runtimeMinutes", "startYear", "numVotes"]
+
+    for feature in scaling_features:
+        # IMPORTANT: all datasets are scaled with the training mean and stdev
+        mean = titles_train[feature].mean()
+        stdev = titles_train[feature].std()
+        for titles in all_titles:
+            titles.loc[:, feature] = (titles[feature] - mean) / stdev
+
+
 def main() -> None:
     titles = pd.read_csv(
         RAW_DIR / "title.basics.tsv.gz",
@@ -245,6 +278,8 @@ def main() -> None:
         movies_train, test_size=VAL_SPLIT / (1 - TEST_SPLIT), random_state=RANDOM_STATE
     )
 
+    # We'll scale before imputing, so stdev comes from the original variance, not imputed
+    scale_data(movies_train, movies_val, movies_test)
     impute_missing_data(movies_train, movies_val, movies_test)
 
     genre_columns = [f"Genre_{genre}" for genre in all_genres]
