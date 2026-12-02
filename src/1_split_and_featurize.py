@@ -113,7 +113,6 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
             titles.loc[:, column] = titles[column].fillna(mean)
 
 
-
 def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
     For each person in `people`, calculates the average rating each person obtains
@@ -138,7 +137,7 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
-    people = people[["nconst", "tconst"]].drop_duplicates() 
+    people = people[["nconst", "tconst"]].drop_duplicates()
 
     # Keep the total nconsts for later
     all_nconsts = set(people["nconst"])
@@ -153,8 +152,10 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     # Grab the rating for each movie, for each person. The same movie
     # will have multiple rows for multiple movies.
     # Any people who are not in the given `movies` dataset get NaN
-    people["movieRating"] = movies.loc[people["tconst"], "averageRating"].values #row, col indexing
-    #values pumpy array <--.loc gives series
+    people["movieRating"] = movies.loc[
+        people["tconst"], "averageRating"
+    ].values  # row, col indexing
+    # values pumpy array <--.loc gives series
     average_ratings = people.groupby("nconst")["movieRating"].mean()
 
     # Add in NaNs for people missing in `movies`
@@ -162,9 +163,10 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
 
     return average_ratings
 
+
 def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
-    For each movie in `movies`, uses the people's averge ratings to 
+    For each movie in `movies`, uses the people's averge ratings to
     calculate the average rating of the movie.
 
     Parameters
@@ -175,8 +177,8 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     people : pd.DataFrame
         The people to compute average ratings for.
         This should have two columns: "nconst", "tconst". Specifying specific
-        people (e.g. only actors) should be done outside this function. 
-    
+        people (e.g. only actors) should be done outside this function.
+
     Returns
     -------
     pd.Series
@@ -189,30 +191,27 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
 
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
-    people = people[["nconst", "tconst"]].drop_duplicates() 
-    
-    # creates additional column in people dataframe that maps the nconst 
+    people = people[["nconst", "tconst"]].drop_duplicates()
+
+    # creates additional column in people dataframe that maps the nconst
     # to the average rating of that person
     people["personRating"] = people["nconst"].map(person_ratings)
 
-    # calculate the average rating of the movie by grouping by 
+    # calculate the average rating of the movie by grouping by
     # tconst and taking the mean of the personRating column
     movies_ratings = people.groupby("tconst")["personRating"].mean()
 
     # reindex to make sure all movies are included,
     #  even if they have no people associated with them
-    movies_ratings = movies_ratings.reindex(movies.index) 
+    movies_ratings = movies_ratings.reindex(movies.index)
 
     return movies_ratings
-    
-    
-
 
 
 def main() -> None:
     titles = pd.read_csv(
         RAW_DIR / "title.basics.tsv.gz",
-        delimiter="\t",        
+        delimiter="\t",
         index_col="tconst",
         na_values=[r"\N"],
     )
@@ -257,12 +256,6 @@ def main() -> None:
     movies_train[all_feature_columns].to_csv(FEATURIZED_DIR / "train.csv")
     movies_val[all_feature_columns].to_csv(FEATURIZED_DIR / "val.csv")
     movies_test[all_feature_columns].to_csv(FEATURIZED_DIR / "test.csv")
-
-
-
-
-
-
 
 
 if __name__ == "__main__":
