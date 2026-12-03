@@ -129,12 +129,12 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     -------
     pd.Series
         A Series of people in the given `movies`, indexed by their `nconst`s, giving
-        the average rating of that person across the movies they've been in in
+        the weighted average rating of that person across the movies they've been in in
         `movies`.
     """
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
-    people = people[["nconst", "tconst"]].drop_duplicates()
+    people = people[["nconst", "tconst"]].drop_duplicates() 
 
     # Keep the total nconsts for later
     all_nconsts = set(people["nconst"])
@@ -149,21 +149,26 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     # Grab the rating for each movie, for each person. The same movie
     # will have multiple rows for multiple movies.
     # Any people who are not in the given `movies` dataset get NaN
-    people["movieRating"] = movies.loc[
-        people["tconst"], "averageRating"
-    ].values  # row, col indexing
-    # values pumpy array <--.loc gives series
+    people[["movieRating", "numVotes"]] = movies.loc[people["tconst"], ["averageRating", "numVotes"]].values #row, col indexing
+    #values pumpy array <--.loc gives series
     average_ratings = people.groupby("nconst")["movieRating"].mean()
-
     # Add in NaNs for people missing in `movies`
     average_ratings = pd.concat([average_ratings, pd.Series(np.nan, index=list(missing_nconsts))])
 
-    return average_ratings
+
+    # creates the weighted average of the ratings for each person, 
+    # where the weight is the number of votes for each movie
+    weighted_sum = (people["movieRating"] * people["numVotes"]).groupby(people["nconst"]).sum()
+    total_votes = people["numVotes"].groupby(people["nconst"]).sum()
+    # now we find the weighted average by dividing the weighted sum by the total number of votes
+    weighted_avg = pd.concat([weighted_sum / total_votes, pd.Series(np.nan, index=list(missing_nconsts))])
+
+    return weighted_avg
 
 
 def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
-    For each movie in `movies`, uses the people's averge ratings to
+    For each movie in `movies`, uses the people's average ratings to
     calculate the average rating of the movie.
 
     Parameters
