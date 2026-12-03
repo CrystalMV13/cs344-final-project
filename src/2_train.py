@@ -10,6 +10,7 @@ DATA_DIR = Path("data")
 MODELS_DIR = Path("models")
 
 NUM_EPOCHS = 10
+BATCH_SIZE = 64
 
 ARCHITECTURE = [
     tf.keras.layers.Dense(32, activation="relu"),
@@ -81,7 +82,9 @@ def train_and_save_model(
     y_train = titles_train["averageRating"].values
     y_val = titles_val["averageRating"].values
 
-    history = model.fit(X_train, y_train, validation_data=(X_val, y_val), epochs=NUM_EPOCHS)
+    history = model.fit(
+        X_train, y_train, validation_data=(X_val, y_val), epochs=NUM_EPOCHS, batch_size=BATCH_SIZE
+    )
 
     model.save(model_dir / "model.keras")
     pd.DataFrame(history.history).to_csv(model_dir / "history.csv")
@@ -91,6 +94,7 @@ def train_and_save_model(
     ax.plot(history.history["val_loss"], label="Validation loss")
     ax.set_ylabel("Mean squared error")
     ax.set_xlabel("Epoch")
+    ax.legend()
     fig.savefig(model_dir / "training.png")
 
 
