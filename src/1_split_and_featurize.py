@@ -246,6 +246,30 @@ def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
 def read_data(
     date: str, val_test_proportion: tuple[float, float] | None = None
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | pd.DataFrame:
+    """
+    Reads raw data for a specific date. If given a val_test_proportion,
+    splits the data into training, validation, and testing.
+
+    This function joins the title basics data with the ratings data, and
+    subsets only the movies in that dataset. Importantly, this function
+    does not remove movies without ratings. This is so we can save a featurized
+    copy of the data to make predictions on movies without ratings.
+
+    Parameters
+    ----------
+    date : str
+        The date to load data for
+    val_test_proportion : tuple[float, float] | None, optional
+        Proportion of the whole to allocate to validation and testing, where the
+        rest will be left for training. If not given, returns one DataFrame.
+        By default None
+
+    Returns
+    -------
+    tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | pd.DataFrame
+        The DataFrame(s) containing data about movies from their basics and ratings
+        tables.
+    """
     titles = pd.read_csv(
         RAW_DIR / date / "title.basics.tsv.gz",
         delimiter="\t",
