@@ -6,7 +6,9 @@ import numpy as np
 
 DATA_DIR = Path("data")
 
-DATE = "2026-11-14"
+# Data date to use for training. Other dates are handled as extra sets, and use
+# training data from this date to impute and scale features.
+TRAIN_DATE = "2026-11-14"
 
 # Given as proportions of the whole
 VAL_SPLIT = 0.2
@@ -15,8 +17,8 @@ TEST_SPLIT = 0.2
 # For reproducibility
 RANDOM_STATE = 0
 
-RAW_DIR = DATA_DIR / "raw" / DATE
-FEATURIZED_DIR = DATA_DIR / "featurized" / DATE
+RAW_DIR = DATA_DIR / "raw"
+FEATURIZED_DIR = DATA_DIR / "featurized"
 FEATURIZED_DIR.mkdir(exist_ok=True, parents=True)
 
 
@@ -44,10 +46,12 @@ def get_genres(titles: pd.DataFrame) -> set[str]:
     return all_genres
 
 
-def featurize_genres(titles: pd.DataFrame, all_genres: set[str] | None) -> pd.DataFrame:
+def featurize_genres(titles: pd.DataFrame, all_genres: set[str] | None) -> None:
     """
     Featurizes the genres in an IMDb dataset by replacing the "genres" column
     with "Genre_{genre}" columns that give whether a title has that genre.
+
+    Modifies the DataFrame inplace.
 
     Parameters
     ----------
@@ -56,11 +60,6 @@ def featurize_genres(titles: pd.DataFrame, all_genres: set[str] | None) -> pd.Da
     all_genres : set[str] | None
         A set of all genres to include. If None, this is determined by the
         "genres" column.
-
-    Returns
-    -------
-    pd.DataFrame
-        A DataFrame containing no "genres" column, but many "Genre_{genre}" columns.
     """
     if all_genres is None:
         all_genres = get_genres(titles)
@@ -75,8 +74,7 @@ def featurize_genres(titles: pd.DataFrame, all_genres: set[str] | None) -> pd.Da
             .astype(int)
         )
 
-    # Get rid of the genres column
-    return titles.drop("genres", axis=1)
+    titles.drop("genres", axis=1, inplace=True)
 
 
 def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
@@ -240,56 +238,90 @@ def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
             titles.loc[:, feature] = (titles[feature] - mean) / stdev
 
 
-def main() -> None:
+def read_data(
+    date: str, val_test_proportion: tuple[float, float] | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | pd.DataFrame:
     titles = pd.read_csv(
-        RAW_DIR / "title.basics.tsv.gz",
+        RAW_DIR / date / "title.basics.tsv.gz",
         delimiter="\t",
         index_col="tconst",
         na_values=[r"\N"],
+        low_memory=False,  # pandas complains about mixed data types without this
     )
 
     ratings = pd.read_csv(
-        RAW_DIR / "title.ratings.tsv.gz",
+        RAW_DIR / date / "title.ratings.tsv.gz",
         delimiter="\t",
         index_col="tconst",
         na_values=[r"\N"],
+        low_memory=False,
     )
 
-    all_genres = get_genres(titles)
-    data = titles.join(ratings)
+    titles = titles.join(ratings)
 
-    movies = data[data["titleType"] == "movie"]
+    # We are keeping only movies for our analysis
+    titles = titles[titles["titleType"] == "movie"]
 
     # These are not automatically floats bc a couple reality tv episodes have their genre as
     # runtimeMinutes
-    movies["runtimeMinutes"] = movies["runtimeMinutes"].astype(float)
+    titles["runtimeMinutes"] = titles["runtimeMinutes"].astype(float)
 
-    # We want to keep only movies with ratings for our analysis
-    movies = movies[~pd.isna(movies["averageRating"])]
+    if val_test_proportion:
+        val_split, test_split = val_test_proportion
+        titles_train, titles_test = train_test_split(
+            titles, test_size=test_split, random_state=RANDOM_STATE
+        )
+        titles_train, titles_val = train_test_split(
+            titles_train, test_size=val_split / (1 - test_split), random_state=RANDOM_STATE
+        )
+        return titles_train, titles_val, titles_test
+    else:
+        return titles
+
+
+def main() -> None:
+    all_dates = {path.name for path in RAW_DIR.glob("*/")}
+
+    print("Loading data from raw directory...")
+    titles_train, titles_val, titles_test = read_data(TRAIN_DATE, (VAL_SPLIT, TEST_SPLIT))
+    titles_all_dates = [read_data(date) for date in all_dates]
+    all_titles_minus_train = [titles_val, titles_test] + titles_all_dates
+    all_titles = [titles_train] + all_titles_minus_train
+
+    # We can look across training, validation, and testing for the data
+    all_genres = get_genres(pd.concat([titles_train, titles_val, titles_test]))
+
+    print("Removing titles without ratings...")
+    for titles in [titles_train, titles_val, titles_test]:
+        titles.dropna(subset="averageRating", inplace=True)
 
     # Featurize genres to capture all genres, even if they aren't in a movie.
     # This is fine since they'll just have 0s for that column
-    movies = featurize_genres(movies, all_genres=all_genres)
-
-    movies_train, movies_test = train_test_split(
-        movies, test_size=TEST_SPLIT, random_state=RANDOM_STATE
-    )
-    movies_train, movies_val = train_test_split(
-        movies_train, test_size=VAL_SPLIT / (1 - TEST_SPLIT), random_state=RANDOM_STATE
-    )
+    print("Featurizing genres...")
+    for titles in all_titles:
+        featurize_genres(titles, all_genres=all_genres)
 
     # We'll scale before imputing, so stdev comes from the original variance, not imputed
-    scale_data(movies_train, movies_val, movies_test)
-    impute_missing_data(movies_train, movies_val, movies_test)
+    print("Scaling and imputing data...")
+    scale_data(titles_train, *all_titles_minus_train)
+    impute_missing_data(titles_train, *all_titles_minus_train)
 
     genre_columns = [f"Genre_{genre}" for genre in all_genres]
     other_feature_columns = ["isAdult", "startYear", "runtimeMinutes", "numVotes", "averageRating"]
     all_feature_columns = genre_columns + other_feature_columns
 
+    (FEATURIZED_DIR / TRAIN_DATE).mkdir(parents=True, exist_ok=True)
+
     # This gets rid of any columns not included above
-    movies_train[all_feature_columns].to_csv(FEATURIZED_DIR / "train.csv")
-    movies_val[all_feature_columns].to_csv(FEATURIZED_DIR / "val.csv")
-    movies_test[all_feature_columns].to_csv(FEATURIZED_DIR / "test.csv")
+    print("Saving training, test, and validation data...")
+    titles_train[all_feature_columns].to_csv(FEATURIZED_DIR / TRAIN_DATE / "train.csv")
+    titles_val[all_feature_columns].to_csv(FEATURIZED_DIR / TRAIN_DATE / "val.csv")
+    titles_test[all_feature_columns].to_csv(FEATURIZED_DIR / TRAIN_DATE / "test.csv")
+
+    print("Saving other data versions...")
+    for date, titles in zip(all_dates, titles_all_dates):
+        (FEATURIZED_DIR / date).mkdir(parents=True, exist_ok=True)
+        titles[all_feature_columns].to_csv(FEATURIZED_DIR / date / "all.csv")
 
 
 if __name__ == "__main__":
