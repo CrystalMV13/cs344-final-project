@@ -1,4 +1,3 @@
-from ast import main
 from pathlib import Path
 from sklearn.model_selection import train_test_split
 import pandas as pd
@@ -113,7 +112,6 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
             titles.loc[:, column] = titles[column].fillna(mean)
 
 
-
 def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
     For each person in `people`, calculates the average rating each person obtains
@@ -133,7 +131,7 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     -------
     pd.Series
         A Series of people in the given `movies`, indexed by their `nconst`s, giving
-        the average rating of that person across the movies they've been in in
+        the weighted average rating of that person across the movies they've been in in
         `movies`.
     """
     # In case caller didn't drop duplicates, since we don't care here if one
@@ -157,19 +155,20 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     #values pumpy array <--.loc gives series
     average_ratings = people.groupby("nconst")["movieRating"].mean()
 
-    # Add in NaNs for people missing in `movies`
-    average_ratings = pd.concat([average_ratings, pd.Series(np.nan, index=list(missing_nconsts))])
-
-    # calculate weighted average ratings for each person, where the weight is the number of votes for each movie
     weighted_sum = (people["movieRating"] * people["numVotes"]).groupby(people["nconst"]).sum()
     total_votes = people["numVotes"].groupby(people["nconst"]).sum()
     weighted_avg = pd.concat([weighted_sum / total_votes, pd.Series(np.nan, index=list(missing_nconsts))])
 
+
+    # Add in NaNs for people missing in `movies`
+    average_ratings = pd.concat([average_ratings, pd.Series(np.nan, index=list(missing_nconsts))])
+
     return weighted_avg
+
 
 def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
-    For each movie in `movies`, uses the people's averge ratings to 
+    For each movie in `movies`, uses the people's averge ratings to
     calculate the average rating of the movie.
 
     Parameters
@@ -180,8 +179,8 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     people : pd.DataFrame
         The people to compute average ratings for.
         This should have two columns: "nconst", "tconst". Specifying specific
-        people (e.g. only actors) should be done outside this function. 
-    
+        people (e.g. only actors) should be done outside this function.
+
     Returns
     -------
     pd.Series
@@ -194,30 +193,60 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
 
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
-    people = people[["nconst", "tconst"]].drop_duplicates() 
-    
-    # creates additional column in people dataframe that maps the nconst 
+    people = people[["nconst", "tconst"]].drop_duplicates()
+
+    # creates additional column in people dataframe that maps the nconst
     # to the average rating of that person
     people["personRating"] = people["nconst"].map(person_ratings)
 
-    # calculate the average rating of the movie by grouping by 
+    # calculate the average rating of the movie by grouping by
     # tconst and taking the mean of the personRating column
     movies_ratings = people.groupby("tconst")["personRating"].mean()
 
     # reindex to make sure all movies are included,
     #  even if they have no people associated with them
-    movies_ratings = movies_ratings.reindex(movies.index) 
+    movies_ratings = movies_ratings.reindex(movies.index)
 
     return movies_ratings
-    
-    
 
+
+def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
+    """
+    Scales any columns of data that should be scaled. Specifically, that should be:
+    - runtimeMinutes
+    - startYear
+    - numVotes
+    - *AvgRating
+    - actorPageRankPopularity
+
+    Scaling is done inplace.
+
+    Parameters
+    ----------
+    titles_train : pd.DataFrame
+        The training dataset.
+    *titles_other : pd.DataFrame
+        Other datasets, e.g. validation and testing. Assumed here to have the
+        same columns as titles_train.
+    """
+    all_titles = (titles_train,) + titles_other
+
+    # We just need to scale the continuous features
+    # TODO: add engineered features here when added
+    scaling_features = ["runtimeMinutes", "startYear", "numVotes"]
+
+    for feature in scaling_features:
+        # IMPORTANT: all datasets are scaled with the training mean and stdev
+        mean = titles_train[feature].mean()
+        stdev = titles_train[feature].std()
+        for titles in all_titles:
+            titles.loc[:, feature] = (titles[feature] - mean) / stdev
 
 
 def main() -> None:
     titles = pd.read_csv(
         RAW_DIR / "title.basics.tsv.gz",
-        delimiter="\t",        
+        delimiter="\t",
         index_col="tconst",
         na_values=[r"\N"],
     )
@@ -252,6 +281,8 @@ def main() -> None:
         movies_train, test_size=VAL_SPLIT / (1 - TEST_SPLIT), random_state=RANDOM_STATE
     )
 
+    # We'll scale before imputing, so stdev comes from the original variance, not imputed
+    scale_data(movies_train, movies_val, movies_test)
     impute_missing_data(movies_train, movies_val, movies_test)
 
     genre_columns = [f"Genre_{genre}" for genre in all_genres]
@@ -262,12 +293,6 @@ def main() -> None:
     movies_train[all_feature_columns].to_csv(FEATURIZED_DIR / "train.csv")
     movies_val[all_feature_columns].to_csv(FEATURIZED_DIR / "val.csv")
     movies_test[all_feature_columns].to_csv(FEATURIZED_DIR / "test.csv")
-
-
-
-
-
-
 
 
 if __name__ == "__main__":

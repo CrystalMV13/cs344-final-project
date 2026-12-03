@@ -5,6 +5,7 @@ import pandas as pd
 
 import matplotlib.pyplot as plt
 
+DATE = "2026-11-14"
 DATA_DIR = Path("data")
 MODELS_DIR = Path("models")
 
@@ -28,7 +29,10 @@ def make_model() -> tf.keras.Model:
         A standard model using the above-defined ARCHITECTURE.
     """
     model = tf.keras.Sequential(ARCHITECTURE)
-    model.compile(optimizer="adam", epochs=NUM_EPOCHS)
+    model.compile(
+        optimizer="adam",
+        loss=tf.keras.losses.MeanSquaredError(),
+    )
     return model
 
 
@@ -91,8 +95,8 @@ def train_and_save_model(
 
 
 def main() -> None:
-    titles_train = pd.read_csv(DATA_DIR / "featurized" / "train.csv")
-    titles_val = pd.read_csv(DATA_DIR / "featurized" / "val.csv")
+    titles_train = pd.read_csv(DATA_DIR / "featurized" / DATE / "train.csv")
+    titles_val = pd.read_csv(DATA_DIR / "featurized" / DATE / "val.csv")
 
     main_model_dir = MODELS_DIR / "main"
     main_model_dir.mkdir(parents=True, exist_ok=True)
