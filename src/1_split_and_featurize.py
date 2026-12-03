@@ -1,4 +1,5 @@
 from pathlib import Path
+from collections.abc import Iterable
 from sklearn.model_selection import train_test_split
 import pandas as pd
 import numpy as np
@@ -101,6 +102,10 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
     columns_data_missing = [
         "runtimeMinutes",
         "startYear",
+        "actorAverageRating",
+        "writerAverageRating",
+        "producerAverageRating",
+        "directorAverageRating",
     ]
 
     for column in columns_data_missing:
@@ -169,7 +174,9 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     return weighted_avg
 
 
-def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
+def AvgMovieRating(
+    movies: pd.DataFrame, people: pd.DataFrame, person_ratings: pd.Series | None = None
+) -> pd.Series:
     """
     For each movie in `movies`, uses the people's average ratings to
     calculate the average rating of the movie.
@@ -179,10 +186,13 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     movies : pd.DataFrame
         The movies across which to compute average ratings for each movie.
         MUST BE INDEXED BY `tconst`!
-    people : pd.DataFrame
-        The people to compute average ratings for.
-        This should have two columns: "nconst", "tconst". Specifying specific
-        people (e.g. only actors) should be done outside this function.
+    people : pd.Series
+        A DataFrame with at least two columns, `tconst` and `nconst`, detailing
+        which people were in which movies *overall*.
+    person_ratings : pd.Series | None
+        A series indexed by an `nconst` giving the average rating that person
+        obtained over movies in the training set. If None, this is generated
+        from the given movies and people DataFrames.
 
     Returns
     -------
@@ -190,9 +200,9 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
         A Series of movies in the given `movies`, indexed by their `tconst`s, giving
         the average rating of that movie across the people associated with it in
         `people`.
-
     """
-    person_ratings = personAvgRating(movies, people)
+    if person_ratings is None:
+        person_ratings = personAvgRating(movies, people)
 
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
@@ -211,6 +221,67 @@ def AvgMovieRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     movies_ratings = movies_ratings.reindex(movies.index)
 
     return movies_ratings
+
+
+def add_average_person_ratings(
+    titles_train: pd.DataFrame,
+    dates: Iterable[str],
+    *titles_other: pd.DataFrame,
+) -> None:
+    """
+    Adds the following features to all titles DataFrames, using learned data from
+    titles_train:
+      - actorAverageRating
+      - writerAverageRating
+      - producerAverageRating
+      - directorAverageRating
+
+    This function finds the average rating each (actor, writer, producer, director)
+    attained across titles they were involved with in the training set, and then
+    finds each title's average rating based on the average of the average ratings
+    of the (actor, writer, producer, director)s involved in that title.
+
+    Modifies the DataFrames inplace.
+
+    Parameters
+    ----------
+    titles_train : pd.DataFrame
+        The training set of titles.
+    dates : Iterable[str]
+        An iterable of dates that the data was downloaded in. This is used to load
+        the principals dataset for all dates, allowing us to featurize other
+        dates' data with the same training data.
+    titles_other : pd.DataFrame
+        Other DataFrames of titles to add the features to, using the training set.
+    """
+    all_titles = (titles_train,) + titles_other
+
+    def load_principals(date: str) -> pd.DataFrame:
+        return pd.read_csv(
+            RAW_DIR / date / "title.principals.tsv.gz",
+            delimiter="\t",
+            usecols=["tconst", "nconst", "category"],
+        )
+
+    print("Loading principals data to add *AverageRating features...")
+    all_principals = pd.concat([load_principals(date) for date in dates])
+    people = all_principals.drop_duplicates()
+
+    # category_list is what categories to consider as that role (e.g. writer, actor)
+    # feature_name is what to call the associated feature
+    for category_list, feature_name in [
+        (["actor", "actress"], "actorAverageRating"),
+        (["writer"], "writerAverageRating"),
+        (["producer"], "producerAverageRating"),
+        (["director"], "directorAverageRating"),
+    ]:
+        print(f"Adding {feature_name}...")
+        people_in_category = people[people["category"].isin(category_list)]
+        category_average_ratings = personAvgRating(titles_train, people_in_category)
+        for titles in all_titles:
+            titles[feature_name] = AvgMovieRating(
+                titles, people_in_category, person_ratings=category_average_ratings
+            )
 
 
 def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
@@ -236,7 +307,15 @@ def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
 
     # We just need to scale the continuous features
     # TODO: add engineered features here when added
-    scaling_features = ["runtimeMinutes", "startYear", "numVotes"]
+    scaling_features = [
+        "runtimeMinutes",
+        "startYear",
+        "numVotes",
+        "actorAverageRating",
+        "writerAverageRating",
+        "producerAverageRating",
+        "directorAverageRating",
+    ]
 
     for feature in scaling_features:
         # IMPORTANT: all datasets are scaled with the training mean and stdev
@@ -316,7 +395,7 @@ def main() -> None:
 
     print("Loading data from raw directory...")
     titles_train, titles_val, titles_test = read_data(TRAIN_DATE, (VAL_SPLIT, TEST_SPLIT))
-    titles_all_dates = [read_data(date) for date in all_dates]
+    titles_all_dates: list[pd.DataFrame] = [read_data(date) for date in all_dates]
     all_titles_minus_train = [titles_val, titles_test] + titles_all_dates
     all_titles = [titles_train] + all_titles_minus_train
 
@@ -333,13 +412,25 @@ def main() -> None:
     for titles in all_titles:
         featurize_genres(titles, all_genres=all_genres)
 
+    add_average_person_ratings(titles_train, all_dates, *all_titles_minus_train)
+
     # We'll scale before imputing, so stdev comes from the original variance, not imputed
     print("Scaling and imputing data...")
     scale_data(titles_train, *all_titles_minus_train)
     impute_missing_data(titles_train, *all_titles_minus_train)
 
     genre_columns = [f"Genre_{genre}" for genre in all_genres]
-    other_feature_columns = ["isAdult", "startYear", "runtimeMinutes", "numVotes", "averageRating"]
+    other_feature_columns = [
+        "isAdult",
+        "startYear",
+        "runtimeMinutes",
+        "numVotes",
+        "actorAverageRating",
+        "writerAverageRating",
+        "producerAverageRating",
+        "directorAverageRating",
+        "averageRating",
+    ]
     all_feature_columns = genre_columns + other_feature_columns
 
     (FEATURIZED_DIR / TRAIN_DATE).mkdir(parents=True, exist_ok=True)
