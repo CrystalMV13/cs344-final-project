@@ -1,11 +1,12 @@
-from pathlib import Path
 from collections.abc import Iterable
-from sklearn.model_selection import train_test_split
-import pandas as pd
-import numpy as np
 from itertools import combinations_with_replacement
-from fast_pagerank import pagerank # need to do pip install fast-pagerank
+from pathlib import Path
 
+import numpy as np
+import pandas as pd
+from fast_pagerank import pagerank
+from scipy import sparse
+from sklearn.model_selection import train_test_split
 
 DATA_DIR = Path("data")
 
@@ -141,13 +142,13 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
-    people = people[["nconst", "tconst"]].drop_duplicates()
+    people = people[["nconst", "tconst"]].drop_duplicates()  # pyright: ignore[reportAssignmentType]
 
     # Keep the total nconsts for later
     all_nconsts = set(people["nconst"])
 
     # Calculate average ratings keep only people associated with movies in the given dataset
-    people = people[people["tconst"].isin(movies.index)]
+    people = people[people["tconst"].isin(movies.index)]  # pyright: ignore[reportAssignmentType, reportArgumentType]
 
     # Figure out who are in the given movies, so we can find the missing people
     nconsts_in_movies = set(people["nconst"])
@@ -160,7 +161,7 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
         people["tconst"], ["averageRating", "numVotes"]
     ].values  # row, col indexing
     # values pumpy array <--.loc gives series
-    average_ratings = people.groupby("nconst")["movieRating"].mean()
+    average_ratings = pd.Series(people.groupby("nconst")["movieRating"].mean())
     # Add in NaNs for people missing in `movies`
     average_ratings = pd.concat([average_ratings, pd.Series(np.nan, index=list(missing_nconsts))])
 
@@ -208,11 +209,11 @@ def AvgMovieRating(
 
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
-    people = people[["nconst", "tconst"]].drop_duplicates()
+    people = people.loc[:, ["nconst", "tconst"]].drop_duplicates()
 
     # creates additional column in people dataframe that maps the nconst
     # to the average rating of that person
-    people["personRating"] = people["nconst"].map(person_ratings)
+    people["personRating"] = person_ratings[people["nconst"]].values  # pyright: ignore[reportAttributeAccessIssue]
 
     # calculate the average rating of the movie by grouping by
     # tconst and taking the mean of the personRating column
@@ -222,7 +223,8 @@ def AvgMovieRating(
     #  even if they have no people associated with them
     movies_ratings = movies_ratings.reindex(movies.index)
 
-    return movies_ratings
+    return pd.Series(movies_ratings)
+
 
 def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
@@ -237,7 +239,7 @@ def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     people : pd.DataFrame
         A DataFrame with at least two columns, `tconst` and `nconst`, detailing
         which people were in which movies *overall*.
-    
+
     Returns
     -------
     pd.Series
@@ -246,11 +248,13 @@ def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
 
     # Keep only actors and actresses
-    people = people[people["category"].isin(["actor", "actress"])]
+    people = people.loc[people["category"].isin(["actor", "actress"])]
+
+    movies_tconsts = set(movies.index)
 
     # Keep only actors in training movies
-    people = people[["nconst", "tconst"]].drop_duplicates()
-    people = people[people["tconst"].isin(movies.index)]
+    people = people.loc[:, ["nconst", "tconst"]].drop_duplicates()
+    people = people.loc[people["tconst"].isin(pd.Series(movies_tconsts))]
 
     graph = {}
 
@@ -263,8 +267,7 @@ def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
         movie_actors = group["nconst"].tolist()
 
         for actor1, actor2 in combinations_with_replacement(movie_actors, 2):
-
-            # Add connection 
+            # Add connection
             graph[actor1][actor2] = graph[actor1].get(actor2, 0) + 1
 
             # Add reverse connection if they are different actors
@@ -283,12 +286,10 @@ def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
         for actor2, weight in connections.items():
             # add the coordinates to A
             A.append([actor_index[actor1], actor_index[actor2]])
-            weights.append(weight) # weights are the shared amt of movies
+            weights.append(weight)  # weights are the shared amt of movies
 
     A = np.array(A)
-    G = sparse.csr_matrix((weights, (A[:, 0], A[:, 1])),
-        shape=(len(actors), len(actors))
-    )
+    G = sparse.csr_matrix((weights, (A[:, 0], A[:, 1])), shape=(len(actors), len(actors)))
 
     # Calculate PageRank scores
     pr = pagerank(G, p=0.85)
@@ -334,7 +335,7 @@ def add_average_person_ratings(
         return pd.read_csv(
             RAW_DIR / date / "title.principals.tsv.gz",
             delimiter="\t",
-            usecols=["tconst", "nconst", "category"],
+            usecols=np.array(["tconst", "nconst", "category"]),
         )
 
     print("Loading principals data to add *AverageRating features...")
@@ -350,7 +351,7 @@ def add_average_person_ratings(
         (["director"], "directorAverageRating"),
     ]:
         print(f"Adding {feature_name}...")
-        people_in_category = people[people["category"].isin(category_list)]
+        people_in_category = people.loc[people["category"].isin(category_list)]
         category_average_ratings = personAvgRating(titles_train, people_in_category)
         for titles in all_titles:
             titles[feature_name] = AvgMovieRating(
@@ -452,7 +453,7 @@ def read_data(
 
     if not keep_na_ratings:
         print("Removing titles without ratings...")
-        titles.dropna(subset="averageRating", inplace=True)
+        titles.dropna(subset="averageRating", inplace=True)  # pyright: ignore[reportCallIssue]
 
     # These are not automatically floats bc a couple reality tv episodes have their genre as
     # runtimeMinutes
@@ -466,9 +467,9 @@ def read_data(
         titles_train, titles_val = train_test_split(
             titles_train, test_size=val_split / (1 - test_split), random_state=RANDOM_STATE
         )
-        return titles_train, titles_val, titles_test
+        return pd.DataFrame(titles_train), pd.DataFrame(titles_val), pd.DataFrame(titles_test)
     else:
-        return titles
+        return pd.DataFrame(titles)
 
 
 def main() -> None:
@@ -478,7 +479,7 @@ def main() -> None:
     titles_train, titles_val, titles_test = read_data(
         TRAIN_DATE, (VAL_SPLIT, TEST_SPLIT), keep_na_ratings=False
     )
-    titles_all_dates: list[pd.DataFrame] = [read_data(date) for date in all_dates]
+    titles_all_dates: list[pd.DataFrame] = [pd.DataFrame(read_data(date)) for date in all_dates]
     all_titles_minus_train = [titles_val, titles_test] + titles_all_dates
     all_titles = [titles_train] + all_titles_minus_train
 
