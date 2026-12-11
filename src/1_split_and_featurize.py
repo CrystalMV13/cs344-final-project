@@ -3,6 +3,8 @@ from collections.abc import Iterable
 from sklearn.model_selection import train_test_split
 import pandas as pd
 import numpy as np
+from itertools import combinations_with_replacement
+from fast_pagerank import pagerank # need to do pip install fast-pagerank
 
 
 DATA_DIR = Path("data")
@@ -221,6 +223,78 @@ def AvgMovieRating(
     movies_ratings = movies_ratings.reindex(movies.index)
 
     return movies_ratings
+
+def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
+    """
+    For each movie in `movies`, uses the people associated with it to calculate the PageRank
+    score of each person.
+
+    Parameters
+    ----------
+    movies : pd.DataFrame
+        The movies across which to compute PageRank scores for each person.
+        MUST BE INDEXED BY `tconst`!
+    people : pd.DataFrame
+        A DataFrame with at least two columns, `tconst` and `nconst`, detailing
+        which people were in which movies *overall*.
+    
+    Returns
+    -------
+    pd.Series
+        A Series of people in the given `people`, indexed by their `nconst`s, giving
+        the PageRank score of that person across the movies they appeared in.
+    """
+
+    # Keep only actors and actresses
+    people = people[people["category"].isin(["actor", "actress"])]
+
+    # Keep only actors in training movies
+    people = people[["nconst", "tconst"]].drop_duplicates()
+    people = people[people["tconst"].isin(movies.index)]
+
+    graph = {}
+
+    # Add every actor as a node
+    for actor in people["nconst"].unique():
+        graph[actor] = {}
+
+    # Connect actors who appeared in the same movie
+    for tconst, group in people.groupby("tconst"):
+        movie_actors = group["nconst"].tolist()
+
+        for actor1, actor2 in combinations_with_replacement(movie_actors, 2):
+
+            # Add connection 
+            graph[actor1][actor2] = graph[actor1].get(actor2, 0) + 1
+
+            # Add reverse connection if they are different actors
+            if actor1 != actor2:
+                graph[actor2][actor1] = graph[actor2].get(actor1, 0) + 1
+
+    # Assign each actor a matrix index
+    actors = list(graph.keys())
+    actor_index = {actor: i for i, actor in enumerate(actors)}
+
+    # Create sparse adjacency matrix
+    A = []
+    weights = []
+
+    for actor1, connections in graph.items():
+        for actor2, weight in connections.items():
+            # add the coordinates to A
+            A.append([actor_index[actor1], actor_index[actor2]])
+            weights.append(weight) # weights are the shared amt of movies
+
+    A = np.array(A)
+    G = sparse.csr_matrix((weights, (A[:, 0], A[:, 1])),
+        shape=(len(actors), len(actors))
+    )
+
+    # Calculate PageRank scores
+    pr = pagerank(G, p=0.85)
+
+    # Return scores indexed by actor ID
+    return pd.Series(np.asarray(pr).flatten(), index=actors)
 
 
 def add_average_person_ratings(
