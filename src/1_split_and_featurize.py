@@ -326,7 +326,7 @@ def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
 
 
 def read_data(
-    date: str, val_test_proportion: tuple[float, float] | None = None
+    date: str, val_test_proportion: tuple[float, float] | None = None, keep_na_ratings: bool = True
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | pd.DataFrame:
     """
     Reads raw data for a specific date. If given a val_test_proportion,
@@ -345,6 +345,9 @@ def read_data(
         Proportion of the whole to allocate to validation and testing, where the
         rest will be left for training. If not given, returns one DataFrame.
         By default None
+    keep_na_ratings : bool, optional
+        Whether to keep titles without ratings. Filtering done before train/val/test
+        split. By default True.
 
     Returns
     -------
@@ -373,6 +376,10 @@ def read_data(
     # We are keeping only movies for our analysis
     titles = titles[titles["titleType"] == "movie"]
 
+    if not keep_na_ratings:
+        print("Removing titles without ratings...")
+        titles.dropna(subset="averageRating", inplace=True)
+
     # These are not automatically floats bc a couple reality tv episodes have their genre as
     # runtimeMinutes
     titles["runtimeMinutes"] = titles["runtimeMinutes"].astype(float)
@@ -394,17 +401,15 @@ def main() -> None:
     all_dates = {path.name for path in RAW_DIR.glob("*/")}
 
     print("Loading data from raw directory...")
-    titles_train, titles_val, titles_test = read_data(TRAIN_DATE, (VAL_SPLIT, TEST_SPLIT))
+    titles_train, titles_val, titles_test = read_data(
+        TRAIN_DATE, (VAL_SPLIT, TEST_SPLIT), keep_na_ratings=False
+    )
     titles_all_dates: list[pd.DataFrame] = [read_data(date) for date in all_dates]
     all_titles_minus_train = [titles_val, titles_test] + titles_all_dates
     all_titles = [titles_train] + all_titles_minus_train
 
     # We can look across training, validation, and testing for the data
     all_genres = get_genres(pd.concat([titles_train, titles_val, titles_test]))
-
-    print("Removing titles without ratings...")
-    for titles in [titles_train, titles_val, titles_test]:
-        titles.dropna(subset="averageRating", inplace=True)
 
     # Featurize genres to capture all genres, even if they aren't in a movie.
     # This is fine since they'll just have 0s for that column
