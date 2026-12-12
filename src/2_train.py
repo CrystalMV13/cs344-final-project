@@ -1,9 +1,15 @@
 from pathlib import Path
 
-import tensorflow as tf
-import pandas as pd
-
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mtick
+import numpy as np
+import pandas as pd
+import tensorflow as tf
+from sklearn.metrics import (
+    ConfusionMatrixDisplay,
+    classification_report,
+    f1_score,
+)
 
 DATE = "2026-11-14"
 DATA_DIR = Path("data")
@@ -21,6 +27,14 @@ BATCH_SIZE: int = 64
 # are all in the range 0-10, inclusive.
 # Set to None to make the model treat this as a regression problem.
 RATING_CUTOFFS: list[int | float] | None = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+RATING_CATEGORIES = (
+    None
+    if RATING_CUTOFFS is None
+    else [
+        f"{minimum}-{round(maximum - 0.1, 1)}"  # don't include minimum of next boundary in name
+        for minimum, maximum in zip([0.0] + RATING_CUTOFFS, RATING_CUTOFFS + [10.1])
+    ]
+)
 
 # Architecture of the model. The appropriate output layer is automatically appended
 # by make_model from the above-defined RATING_CUTOFFS, so
@@ -38,29 +52,6 @@ ARCHITECTURE = [
     tf.keras.layers.Dropout(0.25),
     tf.keras.layers.Dense(16, activation="relu"),
 ]
-
-
-def save_rating_categories(fp: Path) -> None:
-    """
-    Saves the rating categories as lines in a text file, which can be read as
-    class names. Specifically, at each line, specifies the minimum and maximum
-    of the rating category.
-
-    Parameters
-    ----------
-    fp : Path
-        Path to save the rating categories to. Will be overwritten.
-    """
-    if RATING_CUTOFFS is None:
-        raise ValueError("save_rating_categories should be called only if RATING_CUTOFFS is None!")
-
-    category_names = [
-        f"{minimum}-{maximum}\n"
-        for minimum, maximum in zip([0] + RATING_CUTOFFS, RATING_CUTOFFS + [10])
-    ]
-
-    with fp.open("w") as file:
-        file.writelines(category_names)
 
 
 def categorize_ratings(ratings: pd.Series) -> pd.Series:
@@ -165,8 +156,8 @@ def train_and_save_model(
 
     X_train = titles_train.drop(excluded_features, axis="columns").values
     X_val = titles_val.drop(excluded_features, axis="columns").values
-    y_train = titles_train["averageRating"].values
-    y_val = titles_val["averageRating"].values
+    y_train = titles_train.loc[:, "averageRating"].values
+    y_val = titles_val.loc[:, "averageRating"].values
 
     history = model.fit(
         X_train, y_train, validation_data=(X_val, y_val), epochs=NUM_EPOCHS, batch_size=BATCH_SIZE
@@ -175,13 +166,58 @@ def train_and_save_model(
     model.save(model_dir / "model.keras")
     pd.DataFrame(history.history).to_csv(model_dir / "history.csv")
 
-    fig, ax = plt.subplots(1, 1)
-    ax.plot(history.history["loss"], label="Training loss")
-    ax.plot(history.history["val_loss"], label="Validation loss")
-    ax.set_ylabel("Loss")
-    ax.set_xlabel("Epoch")
-    ax.legend()
+    # Loss plot
+
+    treat_as_regression = RATING_CUTOFFS is None
+    if treat_as_regression:
+        fig, ax = plt.subplots(1, 1, constrained_layout=True, figsize=(6, 5))
+        ax.plot(history.history["loss"], label="Training loss")
+        ax.plot(history.history["val_loss"], label="Validation loss")
+        ax.set_ylabel("Loss")
+        ax.set_xlabel("Epoch")
+        ax.legend()
+        fig.savefig(model_dir / "training.png")
+        return  # nothing else to do
+
+    # Rest is for multiclass
+    with (model_dir / "categories.txt").open("w") as file:
+        # the types should be fine, we call this only if RATING_CATEGORIS is not None.
+        file.write("\n".join(RATING_CATEGORIES))  # pyright: ignore[reportArgumentType, reportCallIssue]
+
+    # Loss/Accuracy plot
+    fig, (loss_ax, accuracy_ax) = plt.subplots(
+        1, 2, constrained_layout=True, figsize=(12, 5), sharex=True
+    )
+    loss_ax.plot(history.history["loss"], label="Training loss")
+    loss_ax.plot(history.history["val_loss"], label="Validation loss")
+    loss_ax.set_ylabel("Loss")
+    loss_ax.set_xlabel("Epoch")
+    loss_ax.legend()
+    accuracy_ax.plot(history.history["accuracy"], label="Training accuracy")
+    accuracy_ax.plot(history.history["val_accuracy"], label="Validation accuracy")
+    accuracy_ax.set_ylabel("Accuracy")
+    accuracy_ax.set_xlabel("Epoch")
+    accuracy_ax.legend()
+    accuracy_ax.yaxis.set_major_formatter(mtick.PercentFormatter(1.0))
     fig.savefig(model_dir / "training.png")
+
+    y_pred = np.argmax(model.predict(X_val), axis=1)
+
+    with (model_dir / "classification_report.txt").open("w") as file:
+        file.write(str(classification_report(y_val, y_pred, target_names=RATING_CATEGORIES)))
+
+    with (model_dir / "f1_score.txt").open("w") as file:
+        file.write(str(f1_score(y_val, y_pred, average="weighted")))
+
+    confusion_fig, confusion_ax = plt.subplots(constrained_layout=True, figsize=(6, 5))
+    ConfusionMatrixDisplay.from_predictions(
+        y_val,
+        y_pred,
+        display_labels=RATING_CATEGORIES,
+        ax=confusion_ax,
+        normalize="all",
+    )
+    confusion_fig.savefig(model_dir / "confusion_matrix.png", dpi=300)
 
 
 def main() -> None:
@@ -192,9 +228,8 @@ def main() -> None:
     main_model_dir.mkdir(parents=True, exist_ok=True)
 
     if RATING_CUTOFFS is not None:
-        titles_train["averageRating"] = categorize_ratings(titles_train["averageRating"])
-        titles_val["averageRating"] = categorize_ratings(titles_val["averageRating"])
-        save_rating_categories(main_model_dir / "rating_categories.txt")
+        titles_train["averageRating"] = categorize_ratings(pd.Series(titles_train["averageRating"]))
+        titles_val["averageRating"] = categorize_ratings(pd.Series(titles_val["averageRating"]))
 
     train_and_save_model(
         main_model_dir,
