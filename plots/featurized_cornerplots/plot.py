@@ -2,7 +2,6 @@ import warnings
 from pathlib import Path
 
 import corner
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -40,10 +39,13 @@ for data_type in ("train", "val", "test"):
     fig = corner.corner(
         data[columns_to_cornerplot],
         labels=columns_to_cornerplot,
-        range=[
+        # some of the data have large outliers. Except show full averageRating and isAdult
+        range=[(-0.1, 1.1)]
+        + [
             (np.percentile(data[column], 1), np.percentile(data[column], 99))
             for column in columns_to_cornerplot
-        ],
+        ][1:-1]
+        + [(1, 10)],
         label_kwargs={"size": "x-large"},
     )
 

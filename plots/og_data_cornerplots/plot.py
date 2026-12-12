@@ -50,7 +50,10 @@ nice_data_titles = {
 
 # Need to manually impute data, since corner.py can't handle NaN values. Reading twice isn't expensive
 train_df = pd.read_csv(featurized_dir / "train.csv", index_col="tconst")
-train_means = train_df[columns_to_cornerplot].mean()
+og_data_train_subset = og_data.loc[train_df.index, columns_to_cornerplot]
+# Annoying game show has genre in this column, so recast as float (no longer in dataset)
+og_data_train_subset["runtimeMinutes"] = og_data_train_subset["runtimeMinutes"].astype(float)
+train_means = og_data_train_subset.mean()
 
 for data_type in ("train", "val", "test"):
     data = pd.read_csv(featurized_dir / f"{data_type}.csv", index_col="tconst")
@@ -67,11 +70,13 @@ for data_type in ("train", "val", "test"):
     fig = corner.corner(
         og_data_subset,
         labels=og_data_subset.columns,
-        # some of the data have large outliers
-        range=[
+        # some of the data have large outliers. Except show full averageRating and isAdult
+        range=[(-0.1, 1.1)]
+        + [
             (np.percentile(og_data_subset[column], 1), np.percentile(og_data_subset[column], 99))
             for column in columns_to_cornerplot
-        ],
+        ][1:-1]
+        + [(1, 10)],
         label_kwargs={"size": "x-large"},
     )
 
