@@ -2,7 +2,7 @@ import warnings
 from pathlib import Path
 
 import corner
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # pyright: ignore[reportUnusedImport]
 import numpy as np
 import pandas as pd
 
