@@ -153,6 +153,9 @@ def train_and_save_model(
         excluded_features = []
 
     excluded_features += ["tconst", "averageRating"]
+    included_features = sorted(set(titles_train.columns) - set(excluded_features))
+    with (model_dir / "features.txt").open("w") as file:
+        file.write("\n".join(included_features))
 
     X_train = titles_train.drop(excluded_features, axis="columns").values
     X_val = titles_val.drop(excluded_features, axis="columns").values
