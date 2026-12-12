@@ -26,7 +26,9 @@ BATCH_SIZE: int = 64
 # be its own rating class: [0, 3), [3, 7), [7, 10], assuming the original ratings
 # are all in the range 0-10, inclusive.
 # Set to None to make the model treat this as a regression problem.
-RATING_CUTOFFS: list[int | float] | None = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+# RATING_CUTOFFS: list[int | float] | None = [5.5, 8]
+# RATING_CUTOFFS: list[int | float] | None = [5.7, 6.8]  # 33.33 and 66.67 percentiles
+RATING_CUTOFFS: list[int | float] | None = [5.3, 6.2, 7.1]  # 25th, 50th, and 75th percentiles
 RATING_CATEGORIES = (
     None
     if RATING_CUTOFFS is None
