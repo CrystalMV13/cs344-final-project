@@ -215,15 +215,16 @@ def train_and_save_model(
     with (model_dir / "f1_score.txt").open("w") as file:
         file.write(str(f1_score(y_val, y_pred, average="weighted")))
 
-    confusion_fig, confusion_ax = plt.subplots(constrained_layout=True, figsize=(6, 5))
-    ConfusionMatrixDisplay.from_predictions(
-        y_val,
-        y_pred,
-        display_labels=RATING_CATEGORIES,
-        ax=confusion_ax,
-        normalize="all",
-    )
-    confusion_fig.savefig(model_dir / "confusion_matrix.png", dpi=300)
+    for normalize in ("all", "true", "pred"):
+        confusion_fig, confusion_ax = plt.subplots(constrained_layout=True, figsize=(6, 5))
+        ConfusionMatrixDisplay.from_predictions(
+            y_val,
+            y_pred,
+            display_labels=RATING_CATEGORIES,
+            ax=confusion_ax,
+            normalize=normalize,
+        )
+        confusion_fig.savefig(model_dir / f"confusion_matrix_normalized_{normalize}.png", dpi=300)
 
 
 def main() -> None:
