@@ -2,10 +2,9 @@ from collections.abc import Callable, Iterable
 from itertools import combinations_with_replacement
 from pathlib import Path
 
+import networkx as nx
 import numpy as np
 import pandas as pd
-from fast_pagerank import pagerank
-from scipy import sparse
 from sklearn.model_selection import train_test_split
 
 DATA_DIR = Path("data")
@@ -245,56 +244,41 @@ def personPageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
         A Series of people in the given `people`, indexed by their `nconst`s, giving
         the PageRank score of that person across the movies they appeared in.
     """
+    people = people.loc[:, ["nconst", "tconst"]].drop_duplicates()
 
-    # Keep only actors and actresses
-    people = people.loc[people["category"].isin(["actor", "actress"])]
+    # Keep the total nconsts for later
+    all_nconsts = set(people["nconst"])
 
-    movies_tconsts = set(movies.index)
+    movies_tconsts = list(movies.index)
 
     # Keep only actors in training movies
-    people = people.loc[:, ["nconst", "tconst"]].drop_duplicates()
     people = people.loc[people["tconst"].isin(pd.Series(movies_tconsts))]
 
-    graph = {}
+    # Figure out who are in the given movies, so we can find the missing people
+    nconsts_in_movies = set(people["nconst"])
+    missing_nconsts = all_nconsts - nconsts_in_movies
 
-    # Add every actor as a node
-    for actor in people["nconst"].unique():
-        graph[actor] = {}
-
+    actor_graph = nx.Graph()
     # Connect actors who appeared in the same movie
     for tconst, group in people.groupby("tconst"):
         movie_actors = group["nconst"].tolist()
 
         for actor1, actor2 in combinations_with_replacement(movie_actors, 2):
             # Add connection
-            graph[actor1][actor2] = graph[actor1].get(actor2, 0) + 1
+            movie_count = (
+                actor_graph[actor1][actor2]["weight"]
+                if (actor1, actor2) in actor_graph.edges
+                else 0
+            )
 
-            # Add reverse connection if they are different actors
-            if actor1 != actor2:
-                graph[actor2][actor1] = graph[actor2].get(actor1, 0) + 1
+            # Update count by one
+            actor_graph.add_edge(actor1, actor2, weight=movie_count + 1)
 
-    # Assign each actor a matrix index
-    actors = list(graph.keys())
-    actor_index = {actor: i for i, actor in enumerate(actors)}
+    # nx.pagerank returns a dictionary, for which pd.Series has a constructor
+    actor_scores = pd.Series(nx.pagerank(actor_graph))
 
-    # Create sparse adjacency matrix
-    A = []
-    weights = []
-
-    for actor1, connections in graph.items():
-        for actor2, weight in connections.items():
-            # add the coordinates to A
-            A.append([actor_index[actor1], actor_index[actor2]])
-            weights.append(weight)  # weights are the shared amt of movies
-
-    A = np.array(A)
-    G = sparse.csr_matrix((weights, (A[:, 0], A[:, 1])), shape=(len(actors), len(actors)))
-
-    # Calculate PageRank scores
-    pr = pagerank(G, p=0.85)
-
-    # Return scores indexed by actor ID
-    return pd.Series(np.asarray(pr).flatten(), index=actors)
+    # add missing actors with rank NaN
+    return pd.concat([actor_scores, pd.Series(np.nan, index=list(missing_nconsts))])
 
 
 def add_person_features(
