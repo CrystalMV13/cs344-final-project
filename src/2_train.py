@@ -17,6 +17,7 @@ MODELS_DIR = Path("models")
 
 NUM_EPOCHS: int = 10
 BATCH_SIZE: int = 64
+RUN_ABLATION = False  # whether to train  model for each ablated feature
 
 # These are the rating cutoffs to use, as a list of numbers.
 # For each consecutive ratings min, max in this list, one class is made for
@@ -236,11 +237,34 @@ def main() -> None:
         titles_train["averageRating"] = categorize_ratings(pd.Series(titles_train["averageRating"]))
         titles_val["averageRating"] = categorize_ratings(pd.Series(titles_val["averageRating"]))
 
+    averageRatingFeatures = [
+        "actorAverageRating",
+        "directorAverageRating",
+        "producerAverageRating",
+        "writerAverageRating",
+    ]
+
     train_and_save_model(
         main_model_dir,
         titles_train,
         titles_val,
+        excluded_features=averageRatingFeatures,
     )
+
+    if not RUN_ABLATION:
+        return
+
+    features_to_ablate = set(titles_train.columns)
+    features_to_ablate -= set(averageRatingFeatures)
+
+    for ablated_feature in features_to_ablate:
+        model_dir = MODELS_DIR / f"ablated_{ablated_feature}"
+        train_and_save_model(
+            model_dir,
+            titles_train,
+            titles_val,
+            excluded_features=averageRatingFeatures + [ablated_feature],
+        )
 
 
 if __name__ == "__main__":
