@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from itertools import combinations_with_replacement
 from pathlib import Path
 
@@ -109,6 +109,7 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
         "writerAverageRating",
         "producerAverageRating",
         "directorAverageRating",
+        "actorPageRank",
     ]
 
     for column in columns_data_missing:
@@ -177,12 +178,13 @@ def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     return weighted_avg
 
 
-def AvgMovieRating(
-    movies: pd.DataFrame, people: pd.DataFrame, person_ratings: pd.Series | None = None
+def AvgPersonFeature(
+    movies: pd.DataFrame, people: pd.DataFrame, feature_per_person: pd.Series
 ) -> pd.Series:
     """
-    For each movie in `movies`, uses the people's average ratings to
-    calculate the average rating of the movie.
+    For each movie in `movies`, uses the people's features to
+    calculate the average rating of the movie. The movie's associated feature
+    is the mean of all the people in that movie.
 
     Parameters
     ----------
@@ -192,10 +194,10 @@ def AvgMovieRating(
     people : pd.Series
         A DataFrame with at least two columns, `tconst` and `nconst`, detailing
         which people were in which movies *overall*.
-    person_ratings : pd.Series | None
-        A series indexed by an `nconst` giving the average rating that person
-        obtained over movies in the training set. If None, this is generated
-        from the given movies and people DataFrames.
+    feaure_per_person : pd.Series
+        A series indexed by an `nconst` giving the average feature that person
+        obtained over movies in the training set. This could be e.g. that person's
+        average rating of the movies they've been in, or their PageRank score.
 
     Returns
     -------
@@ -204,16 +206,13 @@ def AvgMovieRating(
         the average rating of that movie across the people associated with it in
         `people`.
     """
-    if person_ratings is None:
-        person_ratings = personAvgRating(movies, people)
-
     # In case caller didn't drop duplicates, since we don't care here if one
     # person was in the same movie twice.
     people = people.loc[:, ["nconst", "tconst"]].drop_duplicates()
 
     # creates additional column in people dataframe that maps the nconst
     # to the average rating of that person
-    people["personRating"] = person_ratings[people["nconst"]].values  # pyright: ignore[reportAttributeAccessIssue]
+    people["personRating"] = feature_per_person[people["nconst"]].values  # pyright: ignore[reportAttributeAccessIssue]
 
     # calculate the average rating of the movie by grouping by
     # tconst and taking the mean of the personRating column
@@ -226,7 +225,7 @@ def AvgMovieRating(
     return pd.Series(movies_ratings)
 
 
-def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
+def personPageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     """
     For each movie in `movies`, uses the people associated with it to calculate the PageRank
     score of each person.
@@ -298,7 +297,7 @@ def pageRank(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
     return pd.Series(np.asarray(pr).flatten(), index=actors)
 
 
-def add_average_person_ratings(
+def add_person_features(
     titles_train: pd.DataFrame,
     dates: Iterable[str],
     *titles_other: pd.DataFrame,
@@ -310,11 +309,15 @@ def add_average_person_ratings(
       - writerAverageRating
       - producerAverageRating
       - directorAverageRating
+      - actorPageRank
 
     This function finds the average rating each (actor, writer, producer, director)
     attained across titles they were involved with in the training set, and then
     finds each title's average rating based on the average of the average ratings
     of the (actor, writer, producer, director)s involved in that title.
+
+    For the PageRank feature, the same process is run, but uses PageRank to assign
+    each actor a value. Each movie gets the mean of this value for all its actors.
 
     Modifies the DataFrames inplace.
 
@@ -338,25 +341,51 @@ def add_average_person_ratings(
             usecols=np.array(["tconst", "nconst", "category"]),
         )
 
-    print("Loading principals data to add *AverageRating features...")
+    def add_average_rating_feature(
+        category_list: list[str],
+        feature_name: str,
+        person_feature_func: Callable[[pd.DataFrame, pd.DataFrame], pd.Series],
+    ):
+        """
+        Helper function to calculate a feature for each person, based on their
+        category. First filters people by being in the category list given
+        (e.g. actor, actress, director, etc.), then finds the feature for
+        each person with person_feature_func (this can be e.g. AvgPersonFeature
+        or personPageRank). Then gives each titles dataframe a new feature with
+        feature_name, which is the average of the person features for all the
+        people of the given category involved in that movie.
+
+        Parameters
+        ----------
+        category_list : list[str]
+            Categories to filter people by.
+        feature_name : str
+            Name to give the engineered feature.
+        person_feature_func : Callable[[pd.DataFrame, pd.DataFrame], pd.Series]
+            Function to obtain the feature value for each person.
+        """
+        people_in_category = people.loc[people["category"].isin(category_list)]
+        category_average_ratings = person_feature_func(titles_train, people_in_category)
+        for titles in all_titles:
+            titles[feature_name] = AvgPersonFeature(
+                titles, people_in_category, category_average_ratings
+            )
+
+    print("Loading principals data to add engineered features...")
     all_principals = pd.concat([load_principals(date) for date in dates])
     people = all_principals.drop_duplicates()
 
     # category_list is what categories to consider as that role (e.g. writer, actor)
     # feature_name is what to call the associated feature
-    for category_list, feature_name in [
-        (["actor", "actress"], "actorAverageRating"),
-        (["writer"], "writerAverageRating"),
-        (["producer"], "producerAverageRating"),
-        (["director"], "directorAverageRating"),
+    for category_list, feature_name, person_feature_func in [
+        (["actor", "actress"], "actorAverageRating", personAvgRating),
+        (["writer"], "writerAverageRating", personAvgRating),
+        (["producer"], "producerAverageRating", personAvgRating),
+        (["director"], "directorAverageRating", personAvgRating),
+        (["actor", "actress"], "actorPageRank", personPageRank),
     ]:
         print(f"Adding {feature_name}...")
-        people_in_category = people.loc[people["category"].isin(category_list)]
-        category_average_ratings = personAvgRating(titles_train, people_in_category)
-        for titles in all_titles:
-            titles[feature_name] = AvgMovieRating(
-                titles, people_in_category, person_ratings=category_average_ratings
-            )
+        add_average_rating_feature(category_list, feature_name, person_feature_func)
 
 
 def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
@@ -390,6 +419,7 @@ def scale_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
         "writerAverageRating",
         "producerAverageRating",
         "directorAverageRating",
+        "actorPageRank",
     ]
 
     for feature in scaling_features:
@@ -492,7 +522,7 @@ def main() -> None:
     for titles in all_titles:
         featurize_genres(titles, all_genres=all_genres)
 
-    add_average_person_ratings(titles_train, all_dates, *all_titles_minus_train)
+    add_person_features(titles_train, all_dates, *all_titles_minus_train)
 
     # We'll scale before imputing, so stdev comes from the original variance, not imputed
     print("Scaling and imputing data...")
@@ -509,6 +539,7 @@ def main() -> None:
         "writerAverageRating",
         "producerAverageRating",
         "directorAverageRating",
+        "actorPageRank",
         "averageRating",
     ]
     all_feature_columns = genre_columns + other_feature_columns
