@@ -83,7 +83,7 @@ def bar_chart(
 
     ax.set_xticks(
         x - (bar_width / 2) + 1 / 2,
-        [genre.split("Genre_")[1] for genre in genre_columns],
+        category_labels,
         rotation=90,
     )
 
@@ -107,7 +107,7 @@ bar_chart(
         ]
     ),
     series_labels,
-    genre_columns,
+    [genre.split("Genre_")[1] for genre in genre_columns],
     padding=0.1,
     ax=proportion_ax,
 )
@@ -135,7 +135,7 @@ bar_chart(
         ]
     ),
     series_labels,
-    genre_columns,
+    [genre.split("Genre_")[1] for genre in genre_columns],
     padding=0.1,
     ax=ratings_ax,
     errors=np.stack(

@@ -11,6 +11,7 @@ warnings.filterwarnings("ignore")
 
 MODELS_DIR = Path("models")
 
+
 def bar_chart(
     heights: np.ndarray,
     series_labels: list[str],
@@ -67,7 +68,7 @@ def bar_chart(
 
     ax.set_xticks(
         x - (bar_width / 2) + 1 / 2,
-        [genre.split("Genre_")[1] for genre in genre_columns],
+        category_labels,
         rotation=90,
     )
 
@@ -120,10 +121,12 @@ fig, ax = plt.subplots(
 )
 
 bar_chart(
-    heights=np.array([
-        results_df["Accuracy"].values,
-        results_df["F1"].values,
-    ]),
+    heights=np.array(
+        [
+            results_df["Accuracy"].values,
+            results_df["F1"].values,
+        ]
+    ),
     series_labels=["Validation Accuracy", "Weighted F1 Score"],
     category_labels=results_df["Model"].tolist(),
     padding=0.1,
