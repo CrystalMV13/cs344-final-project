@@ -80,7 +80,7 @@ def featurize_genres(titles: pd.DataFrame, all_genres: set[str] | None) -> None:
     titles.drop("genres", axis=1, inplace=True)
 
 
-def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> None:
+def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame) -> list[pd.Series]:
     """
     Employs (possibly feature-specialized) methods to impute missing data. Titles
     data should already be split into training and other here, so we can prevent
@@ -95,6 +95,12 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
     *titles_other : pd.DataFrame
         Other datasets, e.g. validation and testing. Assumed here to have the
         same columns as titles_train.
+
+    Returns
+    -------
+    list[pd.Series]
+        A list of Series objects, in the same order as the arguments, detailing
+        the number of imputed
     """
     # For now imputing with the mean seems easiest. We'll do this with all
     # columns for now, and revisit if needed.
@@ -111,11 +117,15 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
         "actorPageRank",
     ]
 
-    for column in columns_data_missing:
-        # IMPORTANT: all datasets are imputed with the training mean
-        mean = titles_train[column].mean()
-        for titles in all_titles:
-            titles.loc[:, column] = titles[column].fillna(mean)
+    # IMPORTANT: all datasets are imputed with the training mean
+    means = titles_train[columns_data_missing].mean()
+
+    imputed_counts = []
+    for titles in all_titles:
+        imputed_counts.append(titles[columns_data_missing].isna().sum())
+        titles[columns_data_missing].fillna(means, inplace=True)
+
+    return imputed_counts
 
 
 def personAvgRating(movies: pd.DataFrame, people: pd.DataFrame) -> pd.Series:
@@ -511,7 +521,7 @@ def main() -> None:
     # We'll scale before imputing, so stdev comes from the original variance, not imputed
     print("Scaling and imputing data...")
     scale_data(titles_train, *all_titles_minus_train)
-    impute_missing_data(titles_train, *all_titles_minus_train)
+    imputed_counts = impute_missing_data(titles_train, *all_titles_minus_train)
 
     genre_columns = [f"Genre_{genre}" for genre in all_genres]
     other_feature_columns = [
@@ -536,9 +546,15 @@ def main() -> None:
     titles_val[all_feature_columns].to_csv(FEATURIZED_DIR / TRAIN_DATE / "val.csv")
     titles_test[all_feature_columns].to_csv(FEATURIZED_DIR / TRAIN_DATE / "test.csv")
 
+    print("Saving training, test, and validation imputation counts...")
+    imputed_counts[0].to_csv(FEATURIZED_DIR / TRAIN_DATE / "train-imputed-counts.csv")
+    imputed_counts[1].to_csv(FEATURIZED_DIR / TRAIN_DATE / "val-imputed-counts.csv")
+    imputed_counts[2].to_csv(FEATURIZED_DIR / TRAIN_DATE / "test-imputed-counts.csv")
+
     print("Saving other data versions...")
-    for date, titles in zip(all_dates, titles_all_dates):
+    for date, imputed, titles in zip(all_dates, imputed_counts[3:], titles_all_dates):
         (FEATURIZED_DIR / date).mkdir(parents=True, exist_ok=True)
+        imputed.to_csv(FEATURIZED_DIR / date / "all-imputed-counts.csv")
         titles[all_feature_columns].to_csv(FEATURIZED_DIR / date / "all.csv")
 
 
