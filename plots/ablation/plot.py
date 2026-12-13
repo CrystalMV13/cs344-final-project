@@ -3,7 +3,6 @@ from pathlib import Path
 
 import matplotlib.axes as mpl_axes
 import matplotlib.pyplot as plt
-import matplotlib.ticker as mtick
 import numpy as np
 import pandas as pd
 import tensorflow as tf
