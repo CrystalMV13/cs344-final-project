@@ -44,19 +44,32 @@ RATING_CATEGORIES = (
 # Architecture of the model. The appropriate output layer is automatically appended
 # by make_model from the above-defined RATING_CUTOFFS, so
 # DO NOT PUT OUTPUT LAYER HERE
+# MAKE_ARCHITECTURE = lambda: [
+#     tf.keras.layers.Dense(
+#         128, activation="relu", kernel_regularizer="l1_l2", bias_regularizer="l1_l2"
+#     ),
+#     tf.keras.layers.Dropout(0.25),
+#     tf.keras.layers.Dense(
+#         64, activation="relu", kernel_regularizer="l1_l2", bias_regularizer="l1_l2"
+#     ),
+#     tf.keras.layers.Dropout(0.25),
+#     tf.keras.layers.Dense(32, activation="relu"),
+#     tf.keras.layers.Dropout(0.25),
+#     tf.keras.layers.Dense(16, activation="relu"),
+# ]
+
 MAKE_ARCHITECTURE = lambda: [
-    tf.keras.layers.Dense(
-        128, activation="relu", kernel_regularizer="l1_l2", bias_regularizer="l1_l2"
-    ),
-    tf.keras.layers.Dropout(0.25),
-    tf.keras.layers.Dense(
-        64, activation="relu", kernel_regularizer="l1_l2", bias_regularizer="l1_l2"
-    ),
-    tf.keras.layers.Dropout(0.25),
+    tf.keras.layers.Dense(128, activation="relu"),
+    tf.keras.layers.Dropout(0.2),
+
+    tf.keras.layers.Dense(64, activation="relu"),
+    tf.keras.layers.Dropout(0.2),
+
     tf.keras.layers.Dense(32, activation="relu"),
-    tf.keras.layers.Dropout(0.25),
+
     tf.keras.layers.Dense(16, activation="relu"),
 ]
+
 
 def categorize_ratings(ratings: pd.Series) -> pd.Series:
     """
@@ -301,3 +314,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
