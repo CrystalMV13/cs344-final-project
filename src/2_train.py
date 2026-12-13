@@ -17,8 +17,8 @@ DATE = "2026-11-14"
 DATA_DIR = Path("data")
 MODELS_DIR = Path("models")
 
-NUM_EPOCHS: int = 70
-BATCH_SIZE: int = 64
+NUM_EPOCHS: int = 50
+BATCH_SIZE: int = 512
 RUN_ABLATION = False  # whether to train  model for each ablated feature
 N_JOBS = 4  # number of ablated feature trinings to run in parallel
 
@@ -46,18 +46,14 @@ RATING_CATEGORIES = (
 # by make_model from the above-defined RATING_CUTOFFS, so
 # DO NOT PUT OUTPUT LAYER HERE
 MAKE_ARCHITECTURE = lambda: [
-    tf.keras.layers.Dense(
-        128, activation="relu", kernel_regularizer="l1_l2", bias_regularizer="l1_l2"
-    ),
-    tf.keras.layers.Dropout(0.25),
-    tf.keras.layers.Dense(
-        64, activation="relu", kernel_regularizer="l1_l2", bias_regularizer="l1_l2"
-    ),
-    tf.keras.layers.Dropout(0.25),
+    tf.keras.layers.Dense(128, activation="relu"),
+    tf.keras.layers.Dropout(0.2),
+    tf.keras.layers.Dense(64, activation="relu"),
+    tf.keras.layers.Dropout(0.2),
     tf.keras.layers.Dense(32, activation="relu"),
-    tf.keras.layers.Dropout(0.25),
     tf.keras.layers.Dense(16, activation="relu"),
 ]
+
 
 def categorize_ratings(ratings: pd.Series) -> pd.Series:
     """
