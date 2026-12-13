@@ -16,7 +16,7 @@ DATE = "2026-11-14"
 DATA_DIR = Path("data")
 MODELS_DIR = Path("models")
 
-NUM_EPOCHS: int = 10
+NUM_EPOCHS: int = 70
 BATCH_SIZE: int = 64
 RUN_ABLATION = False  # whether to train  model for each ablated feature
 N_JOBS = 4  # number of ablated feature trinings to run in parallel
@@ -57,7 +57,6 @@ MAKE_ARCHITECTURE = lambda: [
     tf.keras.layers.Dropout(0.25),
     tf.keras.layers.Dense(16, activation="relu"),
 ]
-
 
 def categorize_ratings(ratings: pd.Series) -> pd.Series:
     """
