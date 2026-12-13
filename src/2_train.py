@@ -19,8 +19,8 @@ MODELS_DIR = Path("models")
 
 NUM_EPOCHS: int = 50
 BATCH_SIZE: int = 512
-RUN_ABLATION = False  # whether to train  model for each ablated feature
-N_JOBS = 4  # number of ablated feature trinings to run in parallel
+RUN_ABLATION = True  # whether to train  model for each ablated feature
+N_JOBS = 8  # number of ablated feature trinings to run in parallel
 
 # These are the rating cutoffs to use, as a list of numbers.
 # For each consecutive ratings min, max in this list, one class is made for
