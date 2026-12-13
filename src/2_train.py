@@ -62,12 +62,9 @@ RATING_CATEGORIES = (
 MAKE_ARCHITECTURE = lambda: [
     tf.keras.layers.Dense(128, activation="relu"),
     tf.keras.layers.Dropout(0.2),
-
     tf.keras.layers.Dense(64, activation="relu"),
     tf.keras.layers.Dropout(0.2),
-
     tf.keras.layers.Dense(32, activation="relu"),
-
     tf.keras.layers.Dense(16, activation="relu"),
 ]
 
@@ -272,8 +269,8 @@ def train_and_save_model(
 
 
 def main() -> None:
-    titles_train = pd.read_csv(DATA_DIR / "featurized" / DATE / "train.csv")
-    titles_val = pd.read_csv(DATA_DIR / "featurized" / DATE / "val.csv")
+    titles_train = pd.read_csv(DATA_DIR / "featurized" / DATE / "train.csv", index_col="tconst")
+    titles_val = pd.read_csv(DATA_DIR / "featurized" / DATE / "val.csv", index_col="tconst")
 
     main_model_dir = MODELS_DIR / "main"
 
@@ -317,5 +314,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-
