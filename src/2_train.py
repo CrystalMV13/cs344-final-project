@@ -5,6 +5,7 @@ import matplotlib.ticker as mtick
 import numpy as np
 import pandas as pd
 import tensorflow as tf
+from joblib import Parallel, delayed
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     classification_report,
@@ -18,6 +19,7 @@ MODELS_DIR = Path("models")
 NUM_EPOCHS: int = 10
 BATCH_SIZE: int = 64
 RUN_ABLATION = False  # whether to train  model for each ablated feature
+N_JOBS = 4  # number of ablated feature trinings to run in parallel
 
 # These are the rating cutoffs to use, as a list of numbers.
 # For each consecutive ratings min, max in this list, one class is made for
@@ -42,7 +44,7 @@ RATING_CATEGORIES = (
 # Architecture of the model. The appropriate output layer is automatically appended
 # by make_model from the above-defined RATING_CUTOFFS, so
 # DO NOT PUT OUTPUT LAYER HERE
-ARCHITECTURE = [
+MAKE_ARCHITECTURE = lambda: [
     tf.keras.layers.Dense(
         128, activation="relu", kernel_regularizer="l1_l2", bias_regularizer="l1_l2"
     ),
@@ -86,10 +88,16 @@ def categorize_ratings(ratings: pd.Series) -> pd.Series:
     return ratings.map(categorize_one_rating)
 
 
-def make_model() -> tf.keras.Model:
+def make_model(suffix: str) -> tf.keras.Model:
     """
     Makes a model standard to our configuration. Utility function to enable
     training many models in succession.
+
+    Parameters
+    ----------
+    suffix : str
+        Suffix to add to layer names. Mainly to avoid naming conflicts with joblib
+        parallel training.
 
     Returns
     -------
@@ -97,13 +105,14 @@ def make_model() -> tf.keras.Model:
         A standard model using the above-defined ARCHITECTURE.
     """
     treat_as_regression = RATING_CUTOFFS is None
+    architecture = MAKE_ARCHITECTURE()
     if treat_as_regression:
-        architecture = ARCHITECTURE + [tf.keras.layers.Dense(1, activation="linear")]
+        architecture += [tf.keras.layers.Dense(1, activation="linear")]
         loss = tf.keras.losses.MeanSquaredError()
         metrics = []
     else:
         num_classes = len(RATING_CUTOFFS) + 1  # pyright: ignore[reportArgumentType]
-        architecture = ARCHITECTURE + [tf.keras.layers.Dense(num_classes, activation="softmax")]
+        architecture += [tf.keras.layers.Dense(num_classes, activation="softmax")]
         loss = tf.keras.losses.SparseCategoricalCrossentropy()
         metrics = ["accuracy"]
 
@@ -151,9 +160,11 @@ def train_and_save_model(
         A list of features to exclude from training. By default None.
     """
     if model is None:
-        model = make_model()
+        model = make_model(model_dir.name)
     if excluded_features is None:
         excluded_features = []
+
+    model_dir.mkdir(parents=True, exist_ok=True)
 
     excluded_features += ["tconst", "averageRating"]
     included_features = sorted(set(titles_train.columns) - set(excluded_features))
@@ -250,7 +261,6 @@ def main() -> None:
     titles_val = pd.read_csv(DATA_DIR / "featurized" / DATE / "val.csv")
 
     main_model_dir = MODELS_DIR / "main"
-    main_model_dir.mkdir(parents=True, exist_ok=True)
 
     if RATING_CUTOFFS is not None:
         titles_train["averageRating"] = categorize_ratings(pd.Series(titles_train["averageRating"]))
@@ -263,7 +273,7 @@ def main() -> None:
         "writerAverageRating",
     ]
 
-    train_and_save_model(
+    main_model_job = delayed(train_and_save_model)(
         main_model_dir,
         titles_train,
         titles_val,
@@ -271,19 +281,23 @@ def main() -> None:
     )
 
     if not RUN_ABLATION:
+        Parallel(n_jobs=1)([main_model_job])
         return
 
     features_to_ablate = set(titles_train.columns)
     features_to_ablate -= set(averageRatingFeatures)
 
-    for ablated_feature in features_to_ablate:
-        model_dir = MODELS_DIR / f"ablated_{ablated_feature}"
-        train_and_save_model(
-            model_dir,
+    feature_ablated_jobs = [
+        delayed(train_and_save_model)(
+            MODELS_DIR / f"ablated_{ablated_feature}",
             titles_train,
             titles_val,
             excluded_features=averageRatingFeatures + [ablated_feature],
         )
+        for ablated_feature in features_to_ablate
+    ]
+
+    Parallel(n_jobs=N_JOBS, prefer="processes")([main_model_job] + feature_ablated_jobs)
 
 
 if __name__ == "__main__":
