@@ -140,13 +140,16 @@ for model_dir in model_dirs:
     with (model_dir / "features.txt").open() as file:
         features = [line.strip() for line in file]
 
+    # Drop unneeded features, leaving only those each model expects, in the order it expects
+    features_to_drop = list(set(train_df.columns) - set(features))
+
     y_train = categorize_ratings(train_df.loc[:, "averageRating"])
     y_val = categorize_ratings(val_df.loc[:, "averageRating"])
     y_test = categorize_ratings(test_df.loc[:, "averageRating"])
 
-    y_train_pred = np.argmax(model.predict(train_df[features]), axis=1)
-    y_val_pred = np.argmax(model.predict(val_df[features]), axis=1)
-    y_test_pred = np.argmax(model.predict(test_df[features]), axis=1)
+    y_train_pred = np.argmax(model.predict(train_df.drop(columns=features_to_drop)), axis=1)
+    y_val_pred = np.argmax(model.predict(val_df.drop(columns=features_to_drop)), axis=1)
+    y_test_pred = np.argmax(model.predict(test_df.drop(columns=features_to_drop)), axis=1)
 
     model_name = (
         "None"
