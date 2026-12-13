@@ -172,6 +172,24 @@ def train_and_save_model(
     model.save(model_dir / "model.keras")
     pd.DataFrame(history.history).to_csv(model_dir / "history.csv")
 
+    tf.keras.utils.plot_model(
+        model,
+        to_file=model_dir / "model.LR.png",
+        dpi=300,
+        rankdir="LR",
+        show_shapes=True,
+        show_layer_activations=True,
+    )
+
+    tf.keras.utils.plot_model(
+        model,
+        to_file=model_dir / "model.TB.png",
+        dpi=300,
+        rankdir="LR",
+        show_shapes=True,
+        show_layer_activations=True,
+    )
+
     # Loss plot
 
     treat_as_regression = RATING_CUTOFFS is None
