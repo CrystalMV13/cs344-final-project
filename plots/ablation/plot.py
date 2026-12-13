@@ -151,11 +151,7 @@ for model_dir in model_dirs:
     y_val_pred = np.argmax(model.predict(val_df.drop(columns=features_to_drop)), axis=1)
     y_test_pred = np.argmax(model.predict(test_df.drop(columns=features_to_drop)), axis=1)
 
-    model_name = (
-        "None"
-        if model_dir.name == "main"
-        else model_dir.name.replace("ablated_", "").replace("_", " ")
-    )
+    model_name = "None" if model_dir.name == "main" else model_dir.name.replace("ablated_", "")
 
     model_names.append(model_name)
     train_f1s.append(f1_score(y_train, y_train_pred, average="weighted"))
