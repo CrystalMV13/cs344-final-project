@@ -149,9 +149,9 @@ for model_dir in model_dirs:
     y_test_pred = np.argmax(model.predict(test_df[features]), axis=1)
 
     model_name = (
-        "Full Model"
+        "None"
         if model_dir.name == "main"
-        else model_dir.name.replace("ablated_", "Without ").replace("_", " ")
+        else model_dir.name.replace("ablated_", "").replace("_", " ")
     )
 
     model_names.append(model_name)
@@ -174,9 +174,9 @@ bar_chart(
 )
 
 ax.set_ylabel("Weighted F1 Score")
-ax.set_xlabel("Model")
+ax.set_xlabel("Ablated Features")
 ax.set_title("Ablation Study: Model Performance")
-ax.set_ylim(0, 1)
+ax.set_ylim(0.15, 0.3)
 ax.grid(axis="y", linestyle="--")
 
 ax.legend()
