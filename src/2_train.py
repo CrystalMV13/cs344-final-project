@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -195,23 +196,25 @@ def train_and_save_model(
     model.save(model_dir / "model.keras")
     pd.DataFrame(history.history).to_csv(model_dir / "history.csv")
 
-    tf.keras.utils.plot_model(
-        model,
-        to_file=model_dir / "model.LR.png",
-        dpi=300,
-        rankdir="LR",
-        show_shapes=True,
-        show_layer_activations=True,
-    )
+    # dot from graphviz must be in $PATH for this to work
+    if shutil.which("dot") is not None:
+        tf.keras.utils.plot_model(
+            model,
+            to_file=model_dir / "model.LR.png",
+            dpi=300,
+            rankdir="LR",
+            show_shapes=True,
+            show_layer_activations=True,
+        )
 
-    tf.keras.utils.plot_model(
-        model,
-        to_file=model_dir / "model.TB.png",
-        dpi=300,
-        rankdir="LR",
-        show_shapes=True,
-        show_layer_activations=True,
-    )
+        tf.keras.utils.plot_model(
+            model,
+            to_file=model_dir / "model.TB.png",
+            dpi=300,
+            rankdir="TB",
+            show_shapes=True,
+            show_layer_activations=True,
+        )
 
     # Loss plot
 

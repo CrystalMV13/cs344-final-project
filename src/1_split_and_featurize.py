@@ -123,7 +123,7 @@ def impute_missing_data(titles_train: pd.DataFrame, *titles_other: pd.DataFrame)
     imputed_counts = []
     for titles in all_titles:
         imputed_counts.append(titles[columns_data_missing].isna().sum())
-        titles[columns_data_missing].fillna(means)
+        titles[columns_data_missing].fillna(means, inplace=True)
 
     return imputed_counts
 

@@ -6,10 +6,57 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mtick
 import numpy as np
 import pandas as pd
+import tensorflow as tf
+from sklearn.metrics import f1_score
 
 warnings.filterwarnings("ignore")
 
+out_dir = Path(__file__).parent
+
+DATE = "2026-11-14"
+
+RATING_CUTOFFS: list[int | float] = [5.3, 6.2, 7.1]  # 25th, 50th, and 75th percentiles
+RATING_CATEGORIES = [
+    f"{minimum}-{round(maximum - 0.1, 1)}"  # don't include minimum of next boundary in name
+    for minimum, maximum in zip([0.0] + RATING_CUTOFFS, RATING_CUTOFFS + [10.1])
+]
+
 MODELS_DIR = Path("models")
+data_dir = Path("data")
+
+featurized_dir = data_dir / "featurized" / DATE
+train_df = pd.read_csv(featurized_dir / "train.csv", index_col="tconst")
+val_df = pd.read_csv(featurized_dir / "val.csv", index_col="tconst")
+test_df = pd.read_csv(featurized_dir / "test.csv", index_col="tconst")
+
+
+def categorize_ratings(ratings: pd.Series) -> pd.Series:
+    """
+    Turn continuous ratings (that is, floats) into categories, based on RATING_CUTOFFS.
+    The lowest ratings have the category label 0, and the highest have label len(RATING_CUTOFFS).
+
+    Parameters
+    ----------
+    ratings : pd.Series
+        The ratings to categorize.
+
+    Returns
+    -------
+    pd.Series
+        The categorized ratings.
+    """
+
+    def categorize_one_rating(rating: float) -> int:
+        class_index = 0
+        for rating_cutoff in RATING_CUTOFFS:  # pyright: ignore[reportOptionalIterable]
+            if rating < rating_cutoff:
+                return class_index
+
+            class_index += 1
+
+        return class_index
+
+    return ratings.map(categorize_one_rating)
 
 
 def bar_chart(
@@ -81,16 +128,25 @@ def bar_chart(
 model_dirs = [MODELS_DIR / "main"]
 model_dirs += sorted(MODELS_DIR.glob("ablated_*"))
 
-results = []
+train_f1s = []
+val_f1s = []
+test_f1s = []
+model_names = []
 
 for model_dir in model_dirs:
-    hist_file = model_dir / "history.csv"
-    f1_file = model_dir / "f1_score.txt"
+    model_fp = model_dir / "model.keras"
+    model = tf.keras.models.load_model(model_fp)
 
-    if not hist_file.exists() or not f1_file.exists():
-        print(f"Skipping {model_dir.name} because history or f1_score file does not exist")
-        continue
-    history = pd.read_csv(hist_file)
+    with (model_dir / "features.txt").open() as file:
+        features = [line.strip() for line in file]
+
+    y_train = train_df["averageRating"]
+    y_val = val_df["averageRating"]
+    y_test = test_df["averageRating"]
+
+    y_train_pred = np.argmax(model.predict(train_df[features]), axis=1)
+    y_val_pred = np.argmax(model.predict(val_df[features]), axis=1)
+    y_test_pred = np.argmax(model.predict(test_df[features]), axis=1)
 
     model_name = (
         "Full Model"
@@ -98,42 +154,26 @@ for model_dir in model_dirs:
         else model_dir.name.replace("ablated_", "Without ").replace("_", " ")
     )
 
-    accuracy = history["val_accuracy"].iloc[-1]
-    f1 = float(f1_file.read_text().strip())
-
-    results.append(
-        {
-            "Model": model_name,
-            "Accuracy": accuracy,
-            "F1": f1,
-        }
-    )
-
-
-results_df = pd.DataFrame(results)
-print("\n ABLATION RESULTS \n")
-print(results_df.to_string(index=False))
+    model_names.append(model_name)
+    train_f1s.append(f1_score(y_train, y_train_pred, average="weighted"))
+    val_f1s.append(f1_score(y_val, y_val_pred, average="weighted"))
+    test_f1s.append(f1_score(y_test, y_test_pred, average="weighted"))
 
 
 fig, ax = plt.subplots(
-    figsize=(max(12, len(results_df) * 0.6), 6),
+    figsize=(8, 3),
     constrained_layout=True,
 )
 
 bar_chart(
-    heights=np.array(
-        [
-            results_df["Accuracy"].values,
-            results_df["F1"].values,
-        ]
-    ),
-    series_labels=["Validation Accuracy", "Weighted F1 Score"],
-    category_labels=results_df["Model"].tolist(),
+    heights=np.stack([train_f1s, val_f1s, test_f1s], axis=0),
+    series_labels=["Training data", "Validation data", "Testing data"],
+    category_labels=model_names,
     padding=0.1,
     ax=ax,
 )
 
-ax.set_ylabel("Score")
+ax.set_ylabel("Weighted F1 Score")
 ax.set_xlabel("Model")
 ax.set_title("Ablation Study: Model Performance")
 ax.set_ylim(0, 1)
@@ -141,6 +181,6 @@ ax.grid(axis="y", linestyle="--")
 
 ax.legend()
 
-fig.savefig("ablation_accuracy.png", dpi=300)
+fig.savefig(out_dir / "ablation_accuracy.png", dpi=300)
 
 plt.show()
