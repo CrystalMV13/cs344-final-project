@@ -46,9 +46,9 @@ for data_type in ("train", "val", "test"):
             for column in columns_to_cornerplot
         ][1:-1]
         + [(1, 10)],
-        label_kwargs={"size": "x-large"},
+        label_kwargs={"size": 12},
     )
 
-    fig.suptitle(nice_data_titles[data_type], fontsize="xx-large")
+    fig.suptitle(nice_data_titles[data_type], fontsize=30)
 
     fig.savefig(out_dir / f"{data_type}.png", dpi=300)
