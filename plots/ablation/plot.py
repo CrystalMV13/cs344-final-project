@@ -159,7 +159,7 @@ for model_dir in model_dirs:
 
 
 fig, ax = plt.subplots(
-    figsize=(8, 3),
+    figsize=(8, 6),
     constrained_layout=True,
 )
 
@@ -174,7 +174,7 @@ bar_chart(
 ax.set_ylabel("Weighted F1 Score")
 ax.set_xlabel("Ablated Features")
 ax.set_title("Ablation Study: Model Performance")
-ax.set_ylim(0.15, 0.3)
+ax.set_ylim(0.41, 0.46)
 ax.grid(axis="y", linestyle="--")
 
 ax.legend()
@@ -182,3 +182,12 @@ ax.legend()
 fig.savefig(out_dir / "ablation_accuracy.png", dpi=300)
 
 plt.show()
+
+
+print(min(train_f1s))
+print(min(val_f1s))
+print(min(test_f1s))
+
+print(max(train_f1s))
+print(max(val_f1s))
+print(max(test_f1s))
