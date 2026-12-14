@@ -13,7 +13,7 @@ rng = np.random.default_rng(SEED)
 # Number of background samples to get, used to perturb test samples for Shapley
 BACKGROUND_SAMPLES = 10000
 
-# Number of test samples to compute Shapley values for.
+# Number of test samples to compute Shapley values for. None to use all.
 TEST_SAMPLES = 20000
 
 data_dir = Path("data")
@@ -39,12 +39,21 @@ X_test = test_df.drop(columns=features_to_drop)
 
 feature_names = list(X_train.columns)
 
-background = X_train.sample(n=BACKGROUND_SAMPLES, random_state=rng)
-test_samples = X_test.sample(n=TEST_SAMPLES, random_state=rng)
+background = (
+    X_train.sample(n=BACKGROUND_SAMPLES, random_state=rng)
+    if BACKGROUND_SAMPLES is not None
+    else X_train
+)
+test_samples = (
+    X_test.sample(n=TEST_SAMPLES, random_state=rng) if TEST_SAMPLES is not None else X_test
+)
 
 # shap_values have shape (num_samples, num_features, num_classes)
 explainer = shap.DeepExplainer(model, background.values)
 explanation = explainer(test_samples.values)
+
+explanation.feature_names = feature_names
+explanation.output_names = category_labels
 
 with (out_dir / "explanation.pkl").open("wb") as file:
     pickle.dump(explanation, file)
