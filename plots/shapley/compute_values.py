@@ -11,10 +11,10 @@ SEED = 0
 rng = np.random.default_rng(SEED)
 
 # Number of background samples to get, used to perturb test samples for Shapley
-BACKGROUND_SAMPLES = 10000
+BACKGROUND_SAMPLES = None
 
 # Number of test samples to compute Shapley values for. None to use all.
-TEST_SAMPLES = 20000
+TEST_SAMPLES = None
 
 data_dir = Path("data")
 featurized_dir = data_dir / "featurized" / DATE
