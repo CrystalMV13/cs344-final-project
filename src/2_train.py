@@ -38,7 +38,7 @@ RATING_CATEGORIES = (
     if RATING_CUTOFFS is None
     else [
         f"{minimum}-{round(maximum - 0.1, 1)}"  # don't include minimum of next boundary in name
-        for minimum, maximum in zip([0.0] + RATING_CUTOFFS, RATING_CUTOFFS + [10.1])
+        for minimum, maximum in zip([1.0] + RATING_CUTOFFS, RATING_CUTOFFS + [10.1])
     ]
 )
 
